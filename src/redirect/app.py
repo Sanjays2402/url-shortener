@@ -104,6 +104,35 @@ def _redirect(target: str) -> dict[str, Any]:
     }
 
 
+def _usable_target(raw: Any) -> str | None:
+    """The stored target if it is safe to put in a Location header.
+
+    Rows written before validation tightened (or by hand in the console)
+    could hold a javascript: URL, a string with header-breaking
+    whitespace, or no target at all. Those must 500 as corrupt data, not
+    crash the handler or bounce visitors somewhere dangerous.
+    """
+    if not isinstance(raw, str) or not raw:
+        return None
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw):
+        return None
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    return raw
+
+
+def _server_error() -> dict[str, Any]:
+    return {
+        "statusCode": 500,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps({"error": "Failed to resolve the short link."}),
+    }
+
+
 def _with_forwarded_query(target: str, event: dict[str, Any]) -> str:
     """Forward query params from the short link onto the target.
 
@@ -143,15 +172,15 @@ def _preview_redirect(table, short_id: str, now: int, event: dict[str, Any]) -> 
         )
     except ClientError:
         log.exception("DynamoDB get_item failed")
-        return {
-            "statusCode": 500,
-            "headers": {"Content-Type": "application/json"},
-            "body": json.dumps({"error": "Failed to resolve the short link."}),
-        }
+        return _server_error()
     item = result.get("Item")
     if item is None or ("expiresAt" in item and item["expiresAt"] <= now):
         return _not_found("Short link not found or expired.")
-    return _redirect(_with_forwarded_query(item["targetUrl"], event))
+    target = _usable_target(item.get("targetUrl"))
+    if target is None:
+        log.error("Short link %s has an unusable targetUrl", short_id)
+        return _server_error()
+    return _redirect(_with_forwarded_query(target, event))
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -190,12 +219,11 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
             return _not_found("Short link not found or expired.")
         log.exception("DynamoDB update_item failed")
-        return {
-            "statusCode": 500,
-            "headers": {"Content-Type": "application/json"},
-            "body": json.dumps({"error": "Failed to resolve the short link."}),
-        }
+        return _server_error()
 
-    target = response["Attributes"]["targetUrl"]
+    target = _usable_target((response.get("Attributes") or {}).get("targetUrl"))
+    if target is None:
+        log.error("Short link %s has an unusable targetUrl", short_id)
+        return _server_error()
     log.info("Redirect %s -> %s", short_id, target)
     return _redirect(_with_forwarded_query(target, event))

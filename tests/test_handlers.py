@@ -755,3 +755,27 @@ def test_redirect_without_query_is_unchanged(mock_table):
     mock_table.update_item.return_value = {"Attributes": {"targetUrl": "https://example.com/x?a=1"}}
     resp = redirect_app.lambda_handler(_redirect_event(queryStringParameters=None), None)
     assert resp["headers"]["Location"] == "https://example.com/x?a=1"
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    [
+        {},
+        {"targetUrl": None},
+        {"targetUrl": "javascript:alert(1)"},
+        {"targetUrl": "https://example.com/\r\nSet-Cookie: x"},
+        {"targetUrl": "not a url"},
+        {"targetUrl": 42},
+    ],
+)
+def test_redirect_corrupt_target_is_500_not_crash(mock_table, attributes):
+    mock_table.update_item.return_value = {"Attributes": attributes}
+    resp = redirect_app.lambda_handler({"pathParameters": {"id": "aB3xK9q"}}, None)
+    assert resp["statusCode"] == 500
+    assert "Location" not in resp["headers"]
+
+
+def test_redirect_missing_attributes_is_500(mock_table):
+    mock_table.update_item.return_value = {}
+    resp = redirect_app.lambda_handler({"pathParameters": {"id": "aB3xK9q"}}, None)
+    assert resp["statusCode"] == 500

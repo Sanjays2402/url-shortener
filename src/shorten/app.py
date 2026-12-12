@@ -104,17 +104,46 @@ def _json(status: int, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def is_valid_url(raw: Any) -> bool:
-    """A usable target: a non-empty http(s) URL with a host, within length limits."""
+    """A usable target: a non-empty http(s) URL with a real host.
+
+    Beyond scheme and length this rejects shapes that urlsplit happily
+    parses but browsers or the Location header would mangle: whitespace or
+    control characters anywhere in the URL, backslashes (browsers treat
+    them as slashes, so "https://example.com\\@evil.com" really goes to
+    evil.com), embedded credentials (a classic phishing shape, and the
+    password would end up in stats responses and logs), a missing
+    hostname, and ports that are non-numeric, zero, or out of range.
+    """
     if not isinstance(raw, str):
         return False
     url = raw.strip()
     if not url or len(url) > MAX_URL_LENGTH:
         return False
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in url):
+        return False
+    if "\\" in url:
+        return False
     try:
         parts = urlsplit(url)
+        hostname = parts.hostname
+        port = parts.port  # raises ValueError for bad/out-of-range ports
     except ValueError:
         return False
-    return parts.scheme in ("http", "https") and bool(parts.netloc)
+    if parts.scheme not in ("http", "https"):
+        return False
+    if not hostname or parts.username or parts.password:
+        return False
+    if port is not None and not 1 <= port <= 65535:
+        return False
+    # A hostname is labels of letters/digits/hyphens (or an IP literal,
+    # which urlsplit has already bracket-checked). Underscores and other
+    # punctuation in the host mean the URL will not resolve as written.
+    if ":" not in hostname and not re.fullmatch(
+        r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*",
+        hostname,
+    ):
+        return False
+    return True
 
 
 def is_valid_alias(raw: Any) -> bool:
@@ -203,7 +232,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     if not is_valid_url(url):
         return _json(
             400,
-            {"error": "Provide a valid absolute http(s) URL up to 2048 characters."},
+            {"error": "Provide a valid absolute http(s) URL up to 2048 characters, without embedded credentials."},
         )
 
     alias = payload.get("alias")

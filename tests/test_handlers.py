@@ -508,3 +508,40 @@ def test_shorten_accepts_valid_base64_body(mock_table):
     event = {**_post_event(""), "body": body, "isBase64Encoded": True}
     resp = shorten_app.lambda_handler(event, None)
     assert resp["statusCode"] == 200
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://exa mple.com/path",  # space in host
+        "https://example.com/a b",  # space in path must be percent-encoded
+        "https://example.com/\nSet-Cookie: x",  # header injection shape
+        "https://example.com\\@evil.com/",  # backslash authority trick
+        "https://user:pass@example.com/",  # embedded credentials
+        "https://trusted.example@evil.example/",  # phishing authority shape
+        "https://example.com:99999/",  # port out of range
+        "https://example.com:abc/",  # non-numeric port
+        "https://example.com:0/",  # port zero
+        "https:///path-only",  # no host
+        "https://?query=1",  # no host
+        "https://under_score.example/",  # underscore host does not resolve
+        "https://-leading-hyphen.example/",
+        "https://example..com/",
+    ],
+)
+def test_is_valid_url_rejects_mangled_shapes(url):
+    assert shorten_app.is_valid_url(url) is False
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com:8443/path",
+        "http://127.0.0.1:8000/local",
+        "https://[2001:db8::1]/ipv6",
+        "https://example.com/path?x=1&y=2#frag",
+        "HTTPS://EXAMPLE.COM/Case/Path",
+    ],
+)
+def test_is_valid_url_accepts_legitimate_shapes(url):
+    assert shorten_app.is_valid_url(url) is True

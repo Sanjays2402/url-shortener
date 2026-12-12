@@ -45,14 +45,30 @@ function hideError() {
   formError.hidden = true;
 }
 
+const RESERVED_ALIASES = new Set([
+  "shorten", "api", "health", "healthz", "stats", "metrics", "admin",
+  "login", "logout", "signup", "register", "www", "static", "assets",
+  "docs", "help", "support", "about", "contact", "pricing", "terms",
+  "privacy", "status", "blog", "index", "delete", "preview", "qr", "go",
+  "link", "links", "create", "new", "edit", "remove", "dashboard",
+  "account", "settings", "auth", "oauth", "callback", "webhook", "favicon",
+]);
+
 function looksLikeAlias(value) {
-  return /^[A-Za-z0-9_-]{3,32}$/.test(value);
+  // Mirror the server rules so obvious mistakes fail before a round trip.
+  return (
+    /^[A-Za-z0-9][A-Za-z0-9_-]{1,30}[A-Za-z0-9]$/.test(value) &&
+    !RESERVED_ALIASES.has(value.toLowerCase())
+  );
 }
 
 function looksLikeUrl(value) {
+  if (typeof value !== "string" || value.length > 2048) return false;
   try {
     const u = new URL(value);
-    return u.protocol === "http:" || u.protocol === "https:";
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    if (!u.hostname || u.username || u.password) return false;
+    return true;
   } catch {
     return false;
   }
@@ -122,8 +138,11 @@ function pushHistory(shortUrl, url) {
   renderHistory();
 }
 
+let submitInFlight = false;
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (submitInFlight) return; // double Enter / double click mints one link
   hideError();
   result.hidden = true;
 
@@ -142,23 +161,41 @@ form.addEventListener("submit", async (event) => {
 
   const alias = aliasInput.value.trim();
   if (alias && !looksLikeAlias(alias)) {
-    showError("Alias must be 3–32 characters: letters, numbers, - or _.");
+    showError("Alias must be 3-32 characters: letters, numbers, - or _, starting and ending with a letter or number, and not a reserved word.");
     aliasInput.focus();
     return;
   }
 
   const expiresIn = expirySelect.value ? Number(expirySelect.value) : undefined;
+  // Capture the label now: the select can change while the request flies.
+  const expiryLabel = expiresIn
+    ? expirySelect.options[expirySelect.selectedIndex].textContent
+    : null;
 
+  submitInFlight = true;
   setBusy(true);
   try {
     const payload = { url: raw };
     if (alias) payload.alias = alias;
     if (expiresIn) payload.expiresIn = expiresIn;
-    const response = await fetch(`${base}/shorten`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+      response = await fetch(`${base}/shorten`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("The request timed out. Check your connection and try again.");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(data.error || `Server returned ${response.status}.`);
@@ -167,9 +204,8 @@ form.addEventListener("submit", async (event) => {
     shortLinkEl.href = data.shortUrl;
     shortLinkEl.textContent = data.shortUrl.replace(/^https?:\/\//, "");
     targetLine.textContent = `→ ${raw}`;
-    if (data.expiresAt) {
-      const label = expirySelect.options[expirySelect.selectedIndex].textContent;
-      targetLine.textContent += ` · expires in ${label.toLowerCase()}`;
+    if (data.expiresAt && expiryLabel) {
+      targetLine.textContent += ` · expires in ${expiryLabel.toLowerCase()}`;
     }
     result.hidden = false;
     copyBtn.textContent = "Copy";
@@ -178,6 +214,7 @@ form.addEventListener("submit", async (event) => {
   } catch (err) {
     showError(err.message || "Something went wrong. Try again.");
   } finally {
+    submitInFlight = false;
     setBusy(false);
   }
 });

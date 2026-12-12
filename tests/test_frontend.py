@@ -18,7 +18,7 @@ function el() {
   };
 }
 const sandbox = {
-  console,
+  console, AbortController, clearTimeout,
   localStorage: {
     getItem: (k) => (k in store ? store[k] : null),
     setItem: (k, v) => { store[k] = String(v); },
@@ -37,8 +37,10 @@ const sandbox = {
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 const src = fs.readFileSync(process.env.APP_JS, "utf8");
-vm.runInContext(src + "\n;globalThis.__loadHistory = loadHistory;", sandbox);
-process.stdout.write(JSON.stringify(sandbox.__loadHistory()));
+vm.runInContext(src + "\n;globalThis.__api = { loadHistory, looksLikeUrl, looksLikeAlias };", sandbox);
+const expr = process.env.EXPR;
+const result = expr ? vm.runInContext(expr, sandbox) : sandbox.__api.loadHistory();
+process.stdout.write(JSON.stringify(result));
 """
 
 
@@ -77,3 +79,29 @@ def test_history_drops_dangerous_and_duplicate_entries():
         ]
     )
     assert load_history(raw) == [{"shortUrl": "https://sho.rt/abc", "url": "https://example.com/a"}]
+
+
+def evaluate(expr):
+    import os
+
+    env = {**os.environ, "APP_JS": str(ROOT / "frontend" / "app.js"), "EXPR": expr}
+    out = subprocess.run(
+        ["node", "-e", HARNESS], capture_output=True, text=True, env=env, timeout=30
+    )
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_frontend_url_validation_matches_server():
+    assert evaluate('__api.looksLikeUrl("https://example.com/a")') is True
+    assert evaluate('__api.looksLikeUrl("https://user:pass@example.com/")') is False
+    assert evaluate('__api.looksLikeUrl("javascript:alert(1)")') is False
+    assert evaluate('__api.looksLikeUrl("https://example.com/" + "a".repeat(2048))') is False
+
+
+def test_frontend_alias_validation_matches_server():
+    assert evaluate('__api.looksLikeAlias("my-link")') is True
+    assert evaluate('__api.looksLikeAlias("-link")') is False
+    assert evaluate('__api.looksLikeAlias("---")') is False
+    assert evaluate('__api.looksLikeAlias("shorten")') is False
+    assert evaluate('__api.looksLikeAlias("HEALTH")') is False

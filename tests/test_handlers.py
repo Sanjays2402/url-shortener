@@ -573,3 +573,22 @@ def test_shorten_stores_normalized_url(mock_table):
     assert resp["statusCode"] == 200
     item = mock_table.put_item.call_args.kwargs["Item"]
     assert item["targetUrl"] == "https://example.com/Long"
+
+
+def test_shorten_rejects_own_short_links(mock_table):
+    # _post_event serves the API from abc123.execute-api.us-east-1.amazonaws.com
+    for url in [
+        "https://abc123.execute-api.us-east-1.amazonaws.com/aB3xK9q",
+        "https://ABC123.execute-api.us-east-1.amazonaws.com:443/stats/aB3xK9q",
+        "http://abc123.execute-api.us-east-1.amazonaws.com/shorten",
+    ]:
+        resp = shorten_app.lambda_handler(_post_event(url), None)
+        assert resp["statusCode"] == 400, url
+    mock_table.put_item.assert_not_called()
+
+
+def test_shorten_allows_other_hosts(mock_table):
+    resp = shorten_app.lambda_handler(
+        _post_event("https://other.execute-api.us-east-1.amazonaws.com/aB3xK9q"), None
+    )
+    assert resp["statusCode"] == 200

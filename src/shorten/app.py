@@ -230,6 +230,34 @@ def _decode_body(event: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _request_host(event: dict[str, Any]) -> str:
+    """The host this API is being served on, lowercased, without any port."""
+    headers = event.get("headers") or {}
+    lowered = {str(k).lower(): v for k, v in headers.items()}
+    host = lowered.get("host") or ""
+    if not host:
+        host = (event.get("requestContext") or {}).get("domainName") or ""
+    host = str(host).strip().lower()
+    if host.startswith("["):  # IPv6 literal, maybe with :port after the ]
+        return host.split("]")[0] + "]"
+    return host.split(":")[0].rstrip(".")
+
+
+def _is_own_host(event: dict[str, Any], url: str) -> bool:
+    """True when the target points back at this shortener itself.
+
+    Shortening our own short links only creates redirect chains (and, with
+    an alias, literal loops), so targets on the API host are refused.
+    """
+    own = _request_host(event)
+    if not own:
+        return False
+    target_host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if ":" in target_host:
+        target_host = f"[{target_host}]"
+    return target_host == own
+
+
 def _short_url_for(event: dict[str, Any], short_id: str) -> str:
     headers = event.get("headers") or {}
     host = headers.get("host") or headers.get("Host", "")
@@ -257,6 +285,11 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             {"error": "Provide a valid absolute http(s) URL up to 2048 characters, without embedded credentials."},
         )
     url = normalize_url(url)
+    if _is_own_host(event, url):
+        return _json(
+            400,
+            {"error": "That URL already points at this shortener; shorten the final destination instead."},
+        )
 
     alias = payload.get("alias")
     if alias is not None:

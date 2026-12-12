@@ -36,7 +36,9 @@ log.setLevel(logging.INFO)
 
 MAX_URL_LENGTH = 2048
 ID_LENGTH = 7
-_ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+# No 0/O or 1/l/I: short ids get read aloud and typed by hand, and those
+# pairs are where transcription errors happen.
+_ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 _MAX_ID_ATTEMPTS = 5
 
 # Custom aliases: 3-32 chars from the URL-safe set.
@@ -199,8 +201,16 @@ def parse_expires_in(raw: Any) -> int | None:
 
 
 def generate_short_id(length: int = ID_LENGTH) -> str:
-    """Cryptographically random, URL-safe id over an unambiguous alphabet."""
-    return "".join(secrets.choice(_ID_ALPHABET) for _ in range(length))
+    """Cryptographically random, URL-safe id over an unambiguous alphabet.
+
+    A minted id must also never be a reserved word: at 7 characters the
+    generator could otherwise produce e.g. "healthz" or "shorten" and
+    shadow a real route, so those draws are simply re-rolled.
+    """
+    while True:
+        candidate = "".join(secrets.choice(_ID_ALPHABET) for _ in range(length))
+        if candidate.lower() not in RESERVED_ALIASES:
+            return candidate
 
 
 def _decode_body(event: dict[str, Any]) -> dict[str, Any]:

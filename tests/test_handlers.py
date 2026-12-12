@@ -592,3 +592,15 @@ def test_shorten_allows_other_hosts(mock_table):
         _post_event("https://other.execute-api.us-east-1.amazonaws.com/aB3xK9q"), None
     )
     assert resp["statusCode"] == 200
+
+
+def test_generate_short_id_avoids_ambiguous_characters():
+    assert not set(shorten_app._ID_ALPHABET) & set("0O1lI")
+    ids = [shorten_app.generate_short_id() for _ in range(500)]
+    assert all(not set(i) & set("0O1lI") for i in ids)
+
+
+def test_generate_short_id_never_mints_reserved_words(monkeypatch):
+    draws = iter("healthz" + "aB3xK9q")  # first draw is a reserved word
+    monkeypatch.setattr(shorten_app.secrets, "choice", lambda alphabet: next(draws))
+    assert shorten_app.generate_short_id() == "aB3xK9q"

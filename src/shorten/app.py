@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import logging
 import math
@@ -388,10 +389,14 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     table = _get_table()
 
+    # One-time delete token: returned to the creator, only its hash stored,
+    # so a table leak does not hand out the ability to delete links.
+    delete_token = secrets.token_urlsafe(32)
     item = {
         "targetUrl": url,
         "clickCount": 0,
         "createdAt": datetime.now(timezone.utc).isoformat(),
+        "deleteTokenHash": hashlib.sha256(delete_token.encode("utf-8")).hexdigest(),
     }
     if max_clicks is not None:
         item["maxClicks"] = max_clicks
@@ -438,6 +443,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     response: dict[str, Any] = {
         "shortId": short_id,
         "shortUrl": _short_url_for(event, short_id),
+        "deleteToken": delete_token,
     }
     if expires_at is not None:
         response["expiresAt"] = expires_at

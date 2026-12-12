@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  Serverless URL Shortener — HTTP API + four Python 3.12 Lambdas backed by
+  Serverless URL Shortener — HTTP API + five Python 3.12 Lambdas backed by
   DynamoDB, with a static single-page frontend hosted on S3.
 
 Parameters:
@@ -40,9 +40,11 @@ Resources:
         AllowMethods:
           - GET
           - POST
+          - DELETE
           - OPTIONS
         AllowHeaders:
           - Content-Type
+          - X-Delete-Token
       # Throttle abuse of the public endpoints (esp. POST /shorten):
       # ~10 req/s sustained, bursts up to 20.
       DefaultRouteSettings:
@@ -133,6 +135,26 @@ Resources:
             ApiId: !Ref UrlHttpApi
             Path: /stats/{id}
             Method: GET
+
+  # ------------------------------------------------------------------
+  # DELETE /{id}: delete a link with the token issued at creation time
+  # ------------------------------------------------------------------
+  DeleteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${TableNamePrefix}-delete"
+      CodeUri: src/delete/
+      Handler: app.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UrlTable
+      Events:
+        DeleteApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref UrlHttpApi
+            Path: /{id}
+            Method: DELETE
 
   # ------------------------------------------------------------------
   # GET /health: dependency-free liveness probe (no table access needed)

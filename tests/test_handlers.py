@@ -45,6 +45,7 @@ shorten_app = _load_module("shorten_app", ROOT / "src" / "shorten" / "app.py")
 redirect_app = _load_module("redirect_app", ROOT / "src" / "redirect" / "app.py")
 stats_app = _load_module("stats_app", ROOT / "src" / "stats" / "app.py")
 health_app = _load_module("health_app", ROOT / "src" / "health" / "app.py")
+delete_app = _load_module("delete_app", ROOT / "src" / "delete" / "app.py")
 
 
 @pytest.fixture
@@ -53,6 +54,7 @@ def mock_table(monkeypatch):
     monkeypatch.setattr(shorten_app, "_table", table)
     monkeypatch.setattr(redirect_app, "_table", table)
     monkeypatch.setattr(stats_app, "_table", table)
+    monkeypatch.setattr(delete_app, "_table", table)
     monkeypatch.setenv("TABLE_NAME", "test-links")
     return table
 
@@ -880,3 +882,81 @@ def test_preview_of_spent_link_404s(mock_table):
     event = {"pathParameters": {"id": "abc1234"}, "headers": {"user-agent": "Slackbot"}}
     resp = redirect_app.lambda_handler(event, None)
     assert resp["statusCode"] == 404
+
+
+def test_shorten_returns_delete_token_and_stores_only_hash(mock_table):
+    import hashlib
+
+    resp = shorten_app.lambda_handler(_post_event("https://example.com/x"), None)
+    payload = json.loads(resp["body"])
+    token = payload["deleteToken"]
+    assert len(token) >= 32
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["deleteTokenHash"] == hashlib.sha256(token.encode()).hexdigest()
+    assert token not in json.dumps(item)
+
+
+def _delete_event(token=None, short_id="aB3xK9q"):
+    headers = {}
+    if token is not None:
+        headers["x-delete-token"] = token
+    return {"pathParameters": {"id": short_id}, "headers": headers}
+
+
+def test_delete_with_correct_token(mock_table):
+    import hashlib
+
+    token = "s3cret-token"
+    mock_table.get_item.return_value = {
+        "Item": {"deleteTokenHash": hashlib.sha256(token.encode()).hexdigest()}
+    }
+    resp = delete_app.lambda_handler(_delete_event(token), None)
+    assert resp["statusCode"] == 204
+    kwargs = mock_table.delete_item.call_args.kwargs
+    assert kwargs["Key"] == {"shortId": "aB3xK9q"}
+    assert kwargs["ConditionExpression"] == "deleteTokenHash = :hash"
+
+
+def test_delete_with_bearer_token(mock_table):
+    import hashlib
+
+    token = "s3cret-token"
+    mock_table.get_item.return_value = {
+        "Item": {"deleteTokenHash": hashlib.sha256(token.encode()).hexdigest()}
+    }
+    event = {"pathParameters": {"id": "aB3xK9q"}, "headers": {"Authorization": f"Bearer {token}"}}
+    assert delete_app.lambda_handler(event, None)["statusCode"] == 204
+
+
+@pytest.mark.parametrize("token", [None, "", "wrong-token"])
+def test_delete_rejects_missing_or_wrong_token(mock_table, token):
+    import hashlib
+
+    mock_table.get_item.return_value = {
+        "Item": {"deleteTokenHash": hashlib.sha256(b"right-token").hexdigest()}
+    }
+    resp = delete_app.lambda_handler(_delete_event(token), None)
+    assert resp["statusCode"] == 403
+    mock_table.delete_item.assert_not_called()
+
+
+def test_delete_legacy_link_without_token_hash(mock_table):
+    mock_table.get_item.return_value = {"Item": {}}
+    resp = delete_app.lambda_handler(_delete_event("any-token"), None)
+    assert resp["statusCode"] == 403
+    mock_table.delete_item.assert_not_called()
+
+
+def test_delete_unknown_id_404(mock_table):
+    mock_table.get_item.return_value = {}
+    resp = delete_app.lambda_handler(_delete_event("any-token", "nope123"), None)
+    assert resp["statusCode"] == 404
+
+
+def test_template_has_delete_route():
+    with open(ROOT / "template.yaml") as fh:
+        template = yaml.safe_load(fh)
+    delete = template["Resources"]["DeleteFunction"]["Properties"]
+    events = list(delete["Events"].values())[0]["Properties"]
+    assert events["Path"] == "/{id}"
+    assert events["Method"] == "DELETE"

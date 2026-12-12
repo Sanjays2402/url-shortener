@@ -40,14 +40,18 @@ and last-clicked timestamp. No servers, no containers, no maintenance.
    expired ids, just like the redirect handler. The literal `/stats/{id}` route
    takes precedence over `/{id}`, which is why `stats` is a reserved alias.
    Example: `curl -s "$API/stats/aB3xK9q"`.
-4. **Health** — `GET /health` returns `{"status": "ok", ...}` without
+4. **Delete** — creating a link returns a one-time `deleteToken` (only its
+   SHA-256 hash is stored). `DELETE /{id}` with an `X-Delete-Token` header
+   removes the link; without the token it returns `403`, so knowing a
+   short id is not enough to delete someone else's link.
+5. **Health** — `GET /health` returns `{"status": "ok", ...}` without
    touching DynamoDB, for uptime checks and post-deploy smoke tests.
-5. **Frontend** — static files in `frontend/` served from an S3 website bucket.
+6. **Frontend** — static files in `frontend/` served from an S3 website bucket.
    The app calls the API's `/shorten` endpoint (set `API_BASE` in `app.js` after
    deploying), offers optional custom-alias and expiry-picker controls, a
    copy-to-clipboard button, and keeps a small recent-links history in
    `localStorage`.
-6. **Throttling** — the HTTP API's default route settings cap traffic at
+7. **Throttling** — the HTTP API's default route settings cap traffic at
    10 req/s with a burst of 20, with detailed metrics enabled, so the public
    `/shorten` endpoint can't be abused into a DynamoDB bill.
 

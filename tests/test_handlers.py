@@ -661,3 +661,53 @@ def test_is_valid_alias_rejects_symbol_edges_and_new_reserved(alias):
 @pytest.mark.parametrize("alias", ["a-b", "a_b", "my--link", "123abc"])
 def test_is_valid_alias_still_accepts_inner_symbols(alias):
     assert shorten_app.is_valid_alias(alias) is True
+
+
+@pytest.mark.parametrize(
+    "user_agent",
+    [
+        "Slackbot-LinkExpanding 1.0",
+        "Twitterbot/1.0",
+        "facebookexternalhit/1.1",
+        "Mozilla/5.0 (compatible; Discordbot/2.0)",
+        "WhatsApp/2.23",
+    ],
+)
+def test_redirect_preview_bots_do_not_count_as_clicks(mock_table, user_agent):
+    mock_table.get_item.return_value = {"Item": {"targetUrl": "https://example.com/long"}}
+    event = {"pathParameters": {"id": "aB3xK9q"}, "headers": {"user-agent": user_agent}}
+    resp = redirect_app.lambda_handler(event, None)
+    assert resp["statusCode"] == 302
+    assert resp["headers"]["Location"] == "https://example.com/long"
+    mock_table.update_item.assert_not_called()
+
+
+def test_redirect_head_request_does_not_count(mock_table):
+    mock_table.get_item.return_value = {"Item": {"targetUrl": "https://example.com/long"}}
+    event = {
+        "pathParameters": {"id": "aB3xK9q"},
+        "requestContext": {"http": {"method": "HEAD"}},
+        "headers": {"user-agent": "curl/8.0"},
+    }
+    resp = redirect_app.lambda_handler(event, None)
+    assert resp["statusCode"] == 302
+    mock_table.update_item.assert_not_called()
+
+
+def test_redirect_preview_bot_unknown_id_404(mock_table):
+    mock_table.get_item.return_value = {}
+    event = {"pathParameters": {"id": "nope123"}, "headers": {"User-Agent": "Slackbot"}}
+    resp = redirect_app.lambda_handler(event, None)
+    assert resp["statusCode"] == 404
+    mock_table.update_item.assert_not_called()
+
+
+def test_redirect_normal_browser_still_counts(mock_table):
+    mock_table.update_item.return_value = {"Attributes": {"targetUrl": "https://example.com/x"}}
+    event = {
+        "pathParameters": {"id": "aB3xK9q"},
+        "headers": {"user-agent": "Mozilla/5.0 (Macintosh) AppleWebKit/605 Safari/605"},
+    }
+    resp = redirect_app.lambda_handler(event, None)
+    assert resp["statusCode"] == 302
+    mock_table.update_item.assert_called_once()

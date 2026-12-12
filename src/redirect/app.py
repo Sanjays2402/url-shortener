@@ -56,6 +56,73 @@ def _not_found(message: str) -> dict[str, Any]:
     }
 
 
+# Link-preview crawlers fetch the short URL to build an unfurl card when
+# someone pastes it into a chat. That fetch is not a click, so it must not
+# inflate clickCount or stamp lastClickedAt.
+_PREVIEW_USER_AGENTS = (
+    "slackbot",
+    "twitterbot",
+    "facebookexternalhit",
+    "discordbot",
+    "whatsapp",
+    "telegrambot",
+    "linkedinbot",
+    "skypeuripreview",
+    "applebot",
+    "bingpreview",
+    "googlebot",
+    "duckduckbot",
+    "baiduspider",
+    "yandexbot",
+    "pinterestbot",
+    "redditbot",
+    "embedly",
+    "iframely",
+    "vkshare",
+    "w3c_validator",
+)
+
+
+def _is_preview_request(event: dict[str, Any]) -> bool:
+    """HEAD requests and known preview crawlers do not count as clicks."""
+    context = event.get("requestContext") or {}
+    method = ((context.get("http") or {}).get("method") or event.get("httpMethod") or "GET")
+    if str(method).upper() == "HEAD":
+        return True
+    headers = event.get("headers") or {}
+    lowered = {str(k).lower(): str(v) for k, v in headers.items() if v is not None}
+    user_agent = lowered.get("user-agent", "").lower()
+    return any(token in user_agent for token in _PREVIEW_USER_AGENTS)
+
+
+def _redirect(target: str) -> dict[str, Any]:
+    return {
+        "statusCode": 302,
+        "headers": {"Location": target, "Cache-Control": "no-store"},
+        "body": "",
+    }
+
+
+def _preview_redirect(table, short_id: str, now: int) -> dict[str, Any]:
+    """Resolve a preview/HEAD request read-only, without counting a click."""
+    try:
+        result = table.get_item(
+            Key={"shortId": short_id},
+            ProjectionExpression="targetUrl, expiresAt",
+        )
+    except ClientError:
+        log.exception("DynamoDB get_item failed")
+        return {
+            "statusCode": 500,
+            "headers": {"Content-Type": "application/json"},
+            "body": json.dumps({"error": "Failed to resolve the short link."}),
+        }
+    item = result.get("Item")
+    if item is None or ("expiresAt" in item and item["expiresAt"] <= now):
+        return _not_found("Short link not found or expired.")
+    return _redirect(item["targetUrl"])
+
+
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     short_id = (event.get("pathParameters") or {}).get("id") or ""
 
@@ -66,6 +133,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     now_iso = datetime.fromtimestamp(now, tz=timezone.utc).isoformat()
 
     table = _get_table()
+    if _is_preview_request(event):
+        return _preview_redirect(table, short_id, now)
     try:
         response = table.update_item(
             Key={"shortId": short_id},
@@ -98,8 +167,4 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     target = response["Attributes"]["targetUrl"]
     log.info("Redirect %s -> %s", short_id, target)
-    return {
-        "statusCode": 302,
-        "headers": {"Location": target, "Cache-Control": "no-store"},
-        "body": "",
-    }
+    return _redirect(target)

@@ -4,7 +4,8 @@ Request body (JSON):
     {
       "url": "https://example.com/some/long/path",   // required
       "alias": "my-link",                             // optional custom short id
-      "expiresIn": 86400                              // optional TTL, seconds
+      "expiresIn": 86400,                             // optional TTL, seconds
+      "maxClicks": 100                                // optional click budget
     }
 
 Response (200):
@@ -104,6 +105,7 @@ RESERVED_ALIASES = frozenset(
 # Expiry window: 1 minute … 365 days, expressed in seconds.
 MIN_EXPIRY_SECONDS = 60
 MAX_EXPIRY_SECONDS = 365 * 24 * 3600
+MAX_CLICKS_LIMIT = 1_000_000
 
 _table = None
 
@@ -222,6 +224,24 @@ def parse_expires_in(raw: Any) -> int | None:
     if seconds != raw:  # fractional seconds are not meaningful for TTL
         raise ValueError("expiresIn must be a whole number of seconds.")
     return seconds
+
+
+def parse_max_clicks(raw: Any) -> int | None:
+    """Optional click budget; ``None`` means unlimited.
+
+    Raises ValueError when present but not a whole number in range. The
+    redirect handler enforces the budget in its conditional update, so a
+    link stops resolving once the budget is spent.
+    """
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise ValueError("maxClicks must be a whole number.")
+    if isinstance(raw, float) and not math.isfinite(raw):
+        raise ValueError("maxClicks must be a finite whole number.")
+    if raw != int(raw) or not 1 <= raw <= MAX_CLICKS_LIMIT:
+        raise ValueError(f"maxClicks must be between 1 and {MAX_CLICKS_LIMIT}.")
+    return int(raw)
 
 
 def generate_short_id(length: int = ID_LENGTH) -> str:
@@ -362,6 +382,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     try:
         expires_in = parse_expires_in(payload.get("expiresIn"))
+        max_clicks = parse_max_clicks(payload.get("maxClicks"))
     except ValueError as exc:
         return _json(400, {"error": str(exc)})
 
@@ -372,6 +393,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "clickCount": 0,
         "createdAt": datetime.now(timezone.utc).isoformat(),
     }
+    if max_clicks is not None:
+        item["maxClicks"] = max_clicks
     expires_at = None
     if expires_in is not None:
         expires_at = int(time.time()) + expires_in
@@ -418,4 +441,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     }
     if expires_at is not None:
         response["expiresAt"] = expires_at
+    if max_clicks is not None:
+        response["maxClicks"] = max_clicks
     return _json(200, response)

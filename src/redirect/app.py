@@ -168,13 +168,16 @@ def _preview_redirect(table, short_id: str, now: int, event: dict[str, Any]) -> 
     try:
         result = table.get_item(
             Key={"shortId": short_id},
-            ProjectionExpression="targetUrl, expiresAt",
+            ProjectionExpression="targetUrl, expiresAt, clickCount, maxClicks",
         )
     except ClientError:
         log.exception("DynamoDB get_item failed")
         return _server_error()
     item = result.get("Item")
     if item is None or ("expiresAt" in item and item["expiresAt"] <= now):
+        return _not_found("Short link not found or expired.")
+    max_clicks = item.get("maxClicks")
+    if max_clicks is not None and (item.get("clickCount") or 0) >= max_clicks:
         return _not_found("Short link not found or expired.")
     target = _usable_target(item.get("targetUrl"))
     if target is None:
@@ -205,7 +208,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             # Expired links 404 even before DynamoDB's TTL sweeper removes them.
             ConditionExpression=(
                 "attribute_exists(shortId) AND "
-                "(attribute_not_exists(expiresAt) OR expiresAt > :now)"
+                "(attribute_not_exists(expiresAt) OR expiresAt > :now) AND "
+                "(attribute_not_exists(maxClicks) OR "
+                "attribute_not_exists(clickCount) OR clickCount < maxClicks)"
             ),
             ExpressionAttributeValues={
                 ":zero": 0,

@@ -181,7 +181,9 @@ def test_redirect_happy_path(mock_table):
     assert kwargs["Key"] == {"shortId": "aB3xK9q"}
     assert kwargs["ConditionExpression"] == (
         "attribute_exists(shortId) AND "
-        "(attribute_not_exists(expiresAt) OR expiresAt > :now)"
+        "(attribute_not_exists(expiresAt) OR expiresAt > :now) AND "
+        "(attribute_not_exists(maxClicks) OR "
+        "attribute_not_exists(clickCount) OR clickCount < maxClicks)"
     )
     update = kwargs["UpdateExpression"]
     assert "clickCount = if_not_exists(clickCount, :zero) + :one" in update
@@ -836,3 +838,45 @@ def test_template_has_health_route():
     assert events["Method"] == "GET"
     # liveness only: the probe must not need table permissions
     assert "Policies" not in health
+
+
+@pytest.mark.parametrize("bad", [0, -1, 1.5, "10", True, float("inf"), 1_000_001])
+def test_parse_max_clicks_rejects_bad_values(bad):
+    with pytest.raises(ValueError):
+        shorten_app.parse_max_clicks(bad)
+
+
+def test_shorten_with_max_clicks_stores_budget(mock_table):
+    resp = shorten_app.lambda_handler(
+        _post_event("https://example.com/x", maxClicks=5), None
+    )
+    assert resp["statusCode"] == 200
+    assert json.loads(resp["body"])["maxClicks"] == 5
+    assert mock_table.put_item.call_args.kwargs["Item"]["maxClicks"] == 5
+
+
+def test_shorten_rejects_bad_max_clicks(mock_table):
+    resp = shorten_app.lambda_handler(
+        _post_event("https://example.com/x", maxClicks=0), None
+    )
+    assert resp["statusCode"] == 400
+    mock_table.put_item.assert_not_called()
+
+
+def test_stats_reports_click_budget(mock_table):
+    mock_table.get_item.return_value = {
+        "Item": {"targetUrl": "https://example.com/x", "clickCount": 3, "maxClicks": 5}
+    }
+    resp = stats_app.lambda_handler({"pathParameters": {"id": "abc1234"}}, None)
+    payload = json.loads(resp["body"])
+    assert payload["maxClicks"] == 5
+    assert payload["clicksRemaining"] == 2
+
+
+def test_preview_of_spent_link_404s(mock_table):
+    mock_table.get_item.return_value = {
+        "Item": {"targetUrl": "https://example.com/x", "clickCount": 5, "maxClicks": 5}
+    }
+    event = {"pathParameters": {"id": "abc1234"}, "headers": {"user-agent": "Slackbot"}}
+    resp = redirect_app.lambda_handler(event, None)
+    assert resp["statusCode"] == 404

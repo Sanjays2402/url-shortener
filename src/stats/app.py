@@ -61,7 +61,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             # read can 404 a link that exists or miss the latest click.
             ConsistentRead=True,
             ProjectionExpression=(
-                "targetUrl, clickCount, createdAt, lastClickedAt, expiresAt"
+                "targetUrl, clickCount, createdAt, lastClickedAt, expiresAt, maxClicks"
             ),
         )
     except ClientError:
@@ -89,6 +89,10 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     if expires_at is not None:
         stats["expiresAt"] = expires_at
         stats["expiresInSeconds"] = expires_at - now
+    max_clicks = _as_int(item.get("maxClicks"))
+    if max_clicks is not None:
+        stats["maxClicks"] = max_clicks
+        stats["clicksRemaining"] = max(0, max_clicks - stats["clickCount"])
     return _response(200, stats)
 
 

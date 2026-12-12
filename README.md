@@ -12,7 +12,7 @@ and last-clicked timestamp. No servers, no containers, no maintenance.
 ## How it works
 
 1. **Shorten** — `POST /shorten` with `{"url": "..."}` (plus optional
-   `"alias"` and `"expiresIn"` seconds). The handler validates the URL (must be
+   `"alias"`, `"expiresIn"` seconds, and `"maxClicks"` budget). The handler validates the URL (must be
    absolute `http(s)`, ≤ 2048 chars) and, when supplied, the alias (3–32 chars
    of letters/digits/`-`/`_`, reserved words like `shorten`/`api` blocked) and
    the expiry (60 s … 365 days). It mints a cryptographically random 7-char id
@@ -20,7 +20,8 @@ and last-clicked timestamp. No servers, no containers, no maintenance.
    `ConditionExpression="attribute_not_exists(shortId)"` so id collisions can
    never overwrite an existing link; a taken alias returns `409`. An
    `expiresAt` epoch attribute arms DynamoDB TTL so the link self-deletes.
-   Returns `{"shortId", "shortUrl"}` (plus `expiresAt` when set).
+   Returns `{"shortId", "shortUrl"}` (plus `expiresAt`/`maxClicks` when set).
+   A link with a click budget stops resolving once the budget is spent.
 2. **Redirect** — `GET /{id}` runs a single conditional `UpdateItem` that
    verifies the id exists and is not expired *and* atomically increments
    `clickCount` (`if_not_exists(clickCount, 0) + 1`) while stamping

@@ -473,3 +473,38 @@ def test_template_enables_ttl_and_throttling():
     route_settings = resources["UrlHttpApi"]["Properties"]["DefaultRouteSettings"]
     assert route_settings["ThrottlingBurstLimit"] > 0
     assert route_settings["ThrottlingRateLimit"] > 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '["https://example.com"]',  # JSON array, not an object
+        '"https://example.com"',  # JSON string
+        "42",
+        "null",
+        '{"url": 123}',
+        '{"url": ["https://example.com"]}',
+        '{"url": {"href": "https://example.com"}}',
+        '{"url": true}',
+    ],
+)
+def test_shorten_rejects_non_object_bodies_and_non_string_urls(mock_table, body):
+    resp = shorten_app.lambda_handler({**_post_event(""), "body": body}, None)
+    assert resp["statusCode"] == 400
+    mock_table.put_item.assert_not_called()
+
+
+def test_shorten_rejects_invalid_base64_body(mock_table):
+    event = {**_post_event(""), "body": "!!!not-base64!!!", "isBase64Encoded": True}
+    resp = shorten_app.lambda_handler(event, None)
+    assert resp["statusCode"] == 400
+    mock_table.put_item.assert_not_called()
+
+
+def test_shorten_accepts_valid_base64_body(mock_table):
+    import base64
+
+    body = base64.b64encode(json.dumps({"url": "https://example.com/x"}).encode()).decode()
+    event = {**_post_event(""), "body": body, "isBase64Encoded": True}
+    resp = shorten_app.lambda_handler(event, None)
+    assert resp["statusCode"] == 200

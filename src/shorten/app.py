@@ -17,6 +17,7 @@ Environment:
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 import logging
 import os
@@ -152,10 +153,30 @@ def generate_short_id(length: int = ID_LENGTH) -> str:
 
 
 def _decode_body(event: dict[str, Any]) -> dict[str, Any]:
+    """Decode the JSON request body, raising ValueError on anything malformed.
+
+    API Gateway can deliver base64 bodies, and clients can send JSON that is
+    not an object (a list, a string, a number). All of those are client
+    errors, so they surface as ValueError for the handler to turn into a 400
+    instead of crashing the Lambda with a 502.
+    """
     body = event.get("body") or ""
+    if not isinstance(body, str):
+        raise ValueError("Request body must be a JSON object.")
     if event.get("isBase64Encoded"):
-        body = base64.b64decode(body).decode("utf-8")
-    return json.loads(body) if body else {}
+        try:
+            body = base64.b64decode(body, validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError) as exc:
+            raise ValueError("Request body must be valid JSON.") from exc
+    if not body.strip():
+        return {}
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Request body must be valid JSON.") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("Request body must be a JSON object.")
+    return payload
 
 
 def _short_url_for(event: dict[str, Any], short_id: str) -> str:
@@ -174,10 +195,11 @@ def _conditional_failed(exc: ClientError) -> bool:
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     try:
         payload = _decode_body(event)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return _json(400, {"error": "Request body must be valid JSON."})
+    except ValueError as exc:
+        return _json(400, {"error": str(exc)})
 
-    url = (payload.get("url") or "").strip()
+    raw_url = payload.get("url")
+    url = raw_url.strip() if isinstance(raw_url, str) else ""
     if not is_valid_url(url):
         return _json(
             400,

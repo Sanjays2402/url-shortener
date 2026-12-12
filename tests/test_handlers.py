@@ -648,3 +648,15 @@ def test_shorten_rejects_infinity_expiry_from_json(mock_table):
 
 def test_parse_expires_in_accepts_whole_float():
     assert shorten_app.parse_expires_in(3600.0) == 3600
+
+
+@pytest.mark.parametrize(
+    "alias", ["---", "___", "-link", "link-", "_link_", "delete", "preview", "QR", "auth"]
+)
+def test_is_valid_alias_rejects_symbol_edges_and_new_reserved(alias):
+    assert shorten_app.is_valid_alias(alias) is False
+
+
+@pytest.mark.parametrize("alias", ["a-b", "a_b", "my--link", "123abc"])
+def test_is_valid_alias_still_accepts_inner_symbols(alias):
+    assert shorten_app.is_valid_alias(alias) is True

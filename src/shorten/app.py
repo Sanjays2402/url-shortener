@@ -42,8 +42,9 @@ ID_LENGTH = 7
 _ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 _MAX_ID_ATTEMPTS = 5
 
-# Custom aliases: 3-32 chars from the URL-safe set.
-_ALIAS_PATTERN = re.compile(r"^[A-Za-z0-9_-]{3,32}$")
+# Custom aliases: 3-32 chars from the URL-safe set, starting and ending
+# with a letter or digit so ids like "---" or "-link-" cannot be claimed.
+_ALIAS_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,30}[A-Za-z0-9]$")
 
 # Words that must never become a short id — they collide with real routes or
 # would confuse visitors (e.g. /shorten, /health, /favicon.ico).
@@ -79,6 +80,24 @@ RESERVED_ALIASES = frozenset(
         "robots.txt",
         "sitemap.xml",
         ".well-known",
+        "delete",
+        "preview",
+        "qr",
+        "go",
+        "link",
+        "links",
+        "create",
+        "new",
+        "edit",
+        "remove",
+        "dashboard",
+        "account",
+        "settings",
+        "auth",
+        "oauth",
+        "callback",
+        "webhook",
+        "favicon",
     }
 )
 
@@ -336,7 +355,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 {
                     "error": (
                         "Alias must be 3-32 characters of letters, numbers, "
-                        "'-' or '_' and not a reserved word."
+                        "'-' or '_' starting and ending with a letter or number, and not a reserved word."
                     )
                 },
             )

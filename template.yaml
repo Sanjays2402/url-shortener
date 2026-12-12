@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  Serverless URL Shortener — HTTP API + three Python 3.12 Lambdas backed by
+  Serverless URL Shortener — HTTP API + four Python 3.12 Lambdas backed by
   DynamoDB, with a static single-page frontend hosted on S3.
 
 Parameters:
@@ -132,6 +132,23 @@ Resources:
           Properties:
             ApiId: !Ref UrlHttpApi
             Path: /stats/{id}
+            Method: GET
+
+  # ------------------------------------------------------------------
+  # GET /health: dependency-free liveness probe (no table access needed)
+  # ------------------------------------------------------------------
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${TableNamePrefix}-health"
+      CodeUri: src/health/
+      Handler: app.lambda_handler
+      Events:
+        HealthApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref UrlHttpApi
+            Path: /health
             Method: GET
 
   # ------------------------------------------------------------------

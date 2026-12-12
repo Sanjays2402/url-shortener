@@ -44,6 +44,7 @@ def _load_module(name, path):
 shorten_app = _load_module("shorten_app", ROOT / "src" / "shorten" / "app.py")
 redirect_app = _load_module("redirect_app", ROOT / "src" / "redirect" / "app.py")
 stats_app = _load_module("stats_app", ROOT / "src" / "stats" / "app.py")
+health_app = _load_module("health_app", ROOT / "src" / "health" / "app.py")
 
 
 @pytest.fixture
@@ -815,3 +816,23 @@ def test_stats_missing_target_is_500(mock_table):
     mock_table.get_item.return_value = {"Item": {"clickCount": 3}}
     resp = stats_app.lambda_handler({"pathParameters": {"id": "abc1234"}}, None)
     assert resp["statusCode"] == 500
+
+
+def test_health_endpoint_reports_ok():
+    resp = health_app.lambda_handler({}, None)
+    assert resp["statusCode"] == 200
+    payload = json.loads(resp["body"])
+    assert payload["status"] == "ok"
+    assert payload["service"] == "url-shortener"
+    assert payload["time"]
+
+
+def test_template_has_health_route():
+    with open(ROOT / "template.yaml") as fh:
+        template = yaml.safe_load(fh)
+    health = template["Resources"]["HealthFunction"]["Properties"]
+    events = list(health["Events"].values())[0]["Properties"]
+    assert events["Path"] == "/health"
+    assert events["Method"] == "GET"
+    # liveness only: the probe must not need table permissions
+    assert "Policies" not in health

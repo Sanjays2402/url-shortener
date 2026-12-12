@@ -20,6 +20,7 @@ import base64
 import binascii
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -189,14 +190,18 @@ def parse_expires_in(raw: Any) -> int | None:
         return None
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         raise ValueError("expiresIn must be a number of seconds.")
-    seconds = int(raw)
-    if seconds != raw:  # fractional seconds are not meaningful for TTL
-        raise ValueError("expiresIn must be a whole number of seconds.")
-    if not MIN_EXPIRY_SECONDS <= seconds <= MAX_EXPIRY_SECONDS:
+    # JSON cannot spell Infinity/NaN, but Python's json parser accepts
+    # both literals, and int(inf) raises OverflowError, not ValueError.
+    if isinstance(raw, float) and not math.isfinite(raw):
+        raise ValueError("expiresIn must be a finite number of seconds.")
+    if raw > MAX_EXPIRY_SECONDS or raw < MIN_EXPIRY_SECONDS:
         raise ValueError(
             f"expiresIn must be between {MIN_EXPIRY_SECONDS} seconds and "
             f"{MAX_EXPIRY_SECONDS} seconds (365 days)."
         )
+    seconds = int(raw)
+    if seconds != raw:  # fractional seconds are not meaningful for TTL
+        raise ValueError("expiresIn must be a whole number of seconds.")
     return seconds
 
 

@@ -630,3 +630,21 @@ def test_short_url_path_only_without_any_host(mock_table):
     resp = shorten_app.lambda_handler(event, None)
     payload = json.loads(resp["body"])
     assert payload["shortUrl"] == f"/{payload['shortId']}"
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan"), 1e100, 3600.5])
+def test_parse_expires_in_rejects_non_finite_and_fractional(bad):
+    with pytest.raises(ValueError):
+        shorten_app.parse_expires_in(bad)
+
+
+def test_shorten_rejects_infinity_expiry_from_json(mock_table):
+    # Python json accepts the Infinity literal even though strict JSON does not.
+    body = '{"url": "https://example.com/x", "expiresIn": Infinity}'
+    resp = shorten_app.lambda_handler({**_post_event(""), "body": body}, None)
+    assert resp["statusCode"] == 400
+    mock_table.put_item.assert_not_called()
+
+
+def test_parse_expires_in_accepts_whole_float():
+    assert shorten_app.parse_expires_in(3600.0) == 3600

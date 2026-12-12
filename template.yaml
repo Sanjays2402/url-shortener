@@ -15,6 +15,9 @@ Parameters:
     AllowedPattern: "^[a-zA-Z0-9.-]{1,64}$"
     Description: Prefix used for the DynamoDB table name.
 
+Conditions:
+  IsDefaultStage: !Equals [!Ref StageName, "$default"]
+
 Globals:
   Function:
     Runtime: python3.12
@@ -223,11 +226,17 @@ Resources:
 
 Outputs:
   ApiEndpoint:
-    Description: Base URL of the URL Shortener HTTP API
-    Value: !Sub "https://${UrlHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+    Description: Base URL of the URL Shortener HTTP API (includes the stage unless it is $default)
+    Value: !If
+      - IsDefaultStage
+      - !Sub "https://${UrlHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+      - !Sub "https://${UrlHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}"
   ShortenEndpoint:
     Description: Full POST endpoint for creating short links
-    Value: !Sub "https://${UrlHttpApi}.execute-api.${AWS::Region}.amazonaws.com/shorten"
+    Value: !If
+      - IsDefaultStage
+      - !Sub "https://${UrlHttpApi}.execute-api.${AWS::Region}.amazonaws.com/shorten"
+      - !Sub "https://${UrlHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}/shorten"
   TableName:
     Description: DynamoDB table holding shortId -> targetUrl mappings
     Value: !Ref UrlTable

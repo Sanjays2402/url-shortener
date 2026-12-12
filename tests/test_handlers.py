@@ -982,3 +982,16 @@ def test_template_policies_are_least_privilege():
     assert "Policies" not in resources["HealthFunction"]["Properties"]
     # no wildcard actions anywhere
     assert "dynamodb:*" not in text
+
+
+def test_template_outputs_include_named_stage():
+    with open(ROOT / "template.yaml") as fh:
+        template = yaml.safe_load(fh)
+    assert "IsDefaultStage" in template["Conditions"]
+    for output in ("ApiEndpoint", "ShortenEndpoint"):
+        value = template["Outputs"][output]["Value"]
+        # !If [condition, default-stage URL, named-stage URL]
+        assert value[0] == "IsDefaultStage"
+        assert "${StageName}" in value[2]
+        assert "${StageName}" not in value[1]
+    assert template["Outputs"]["ShortenEndpoint"]["Value"][2].endswith("/shorten")

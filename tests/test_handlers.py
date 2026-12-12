@@ -545,3 +545,31 @@ def test_is_valid_url_rejects_mangled_shapes(url):
 )
 def test_is_valid_url_accepts_legitimate_shapes(url):
     assert shorten_app.is_valid_url(url) is True
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("HTTPS://EXAMPLE.COM/Case/Path", "https://example.com/Case/Path"),
+        ("https://example.com:443/a", "https://example.com/a"),
+        ("http://example.com:80/a", "http://example.com/a"),
+        ("https://example.com:8443/a", "https://example.com:8443/a"),
+        ("https://example.com./a", "https://example.com/a"),
+        ("https://example.com", "https://example.com/"),
+        ("https://m\u00fcnchen.example/a", "https://xn--mnchen-3ya.example/a"),
+        ("https://[2001:DB8::1]:443/a", "https://[2001:db8::1]/a"),
+        (
+            "https://example.com/a%20b?Sig=AbC%2F123#Frag",
+            "https://example.com/a%20b?Sig=AbC%2F123#Frag",
+        ),
+    ],
+)
+def test_normalize_url(raw, expected):
+    assert shorten_app.normalize_url(raw) == expected
+
+
+def test_shorten_stores_normalized_url(mock_table):
+    resp = shorten_app.lambda_handler(_post_event("HTTPS://EXAMPLE.COM:443/Long"), None)
+    assert resp["statusCode"] == 200
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["targetUrl"] == "https://example.com/Long"

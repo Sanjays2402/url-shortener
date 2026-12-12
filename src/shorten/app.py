@@ -26,7 +26,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import boto3
 from botocore.exceptions import ClientError
@@ -146,6 +146,28 @@ def is_valid_url(raw: Any) -> bool:
     return True
 
 
+def normalize_url(raw: str) -> str:
+    """Canonical form of an already-validated URL, for storage.
+
+    Scheme and host are case-insensitive, so they are lowercased (hosts go
+    through IDNA so international names store as punycode), a default port
+    (80/443) is dropped, and a trailing dot on the host is removed. Path,
+    query, and fragment keep their exact bytes: they can be case-sensitive
+    and re-encoding them would break signed URLs.
+    """
+    parts = urlsplit(raw.strip())
+    scheme = parts.scheme.lower()
+    hostname = (parts.hostname or "").rstrip(".")
+    if ":" in hostname:  # IPv6 literal
+        host = f"[{hostname.lower()}]"
+    else:
+        host = hostname.encode("idna").decode("ascii").lower()
+    port = parts.port
+    if port is not None and (scheme, port) not in (("http", 80), ("https", 443)):
+        host = f"{host}:{port}"
+    return urlunsplit((scheme, host, parts.path or "/", parts.query, parts.fragment))
+
+
 def is_valid_alias(raw: Any) -> bool:
     """A claimable custom short id: right charset/length and not reserved."""
     if not isinstance(raw, str):
@@ -234,6 +256,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             400,
             {"error": "Provide a valid absolute http(s) URL up to 2048 characters, without embedded credentials."},
         )
+    url = normalize_url(url)
 
     alias = payload.get("alias")
     if alias is not None:

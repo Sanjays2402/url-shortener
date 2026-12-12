@@ -92,7 +92,7 @@ Resources:
             Method: POST
 
   # ------------------------------------------------------------------
-  # GET /{id} — 301 redirect + atomic click counter
+  # GET /{id} — 302 redirect + atomic click counter
   # ------------------------------------------------------------------
   RedirectFunction:
     Type: AWS::Serverless::Function

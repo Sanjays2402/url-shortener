@@ -1,6 +1,6 @@
-"""GET /{id} — resolve a short id, count the click atomically, 301 redirect.
+"""GET /{id} — resolve a short id, count the click atomically, 302 redirect.
 
-Success: 301 with ``Location: <targetUrl>``.
+Success: 302 with ``Location: <targetUrl>``.
 Unknown/expired id: 404 JSON.
 
 The click counter increments with a single conditional UpdateItem so the
@@ -8,6 +8,11 @@ lookup and the increment are one atomic DynamoDB operation — no read/modify/
 write race under concurrent clicks. The same operation stamps
 ``lastClickedAt`` and refuses expired links (DynamoDB TTL deletes them
 eventually, but the item can linger — so expiry is enforced here too).
+
+The redirect is a 302 with ``Cache-Control: no-store``, never a 301:
+browsers cache permanent redirects indefinitely, so repeat visits would
+skip this handler entirely, click counts would under-report, and expired
+links would keep working from cache.
 
 Environment:
     TABLE_NAME: DynamoDB table with partition key ``shortId``.
@@ -94,7 +99,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     target = response["Attributes"]["targetUrl"]
     log.info("Redirect %s -> %s", short_id, target)
     return {
-        "statusCode": 301,
-        "headers": {"Location": target},
+        "statusCode": 302,
+        "headers": {"Location": target, "Cache-Control": "no-store"},
         "body": "",
     }

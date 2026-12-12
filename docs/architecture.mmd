@@ -14,7 +14,7 @@ flowchart LR
 
     subgraph Lambda
         F1[ShortenFunction<br/>validate → alias or mint id → write]
-        F2[RedirectFunction<br/>lookup → count click → stamp last click → 301]
+        F2[RedirectFunction<br/>lookup → count click → stamp last click → 302]
     end
 
     DB[(DynamoDB<br/>shortId → targetUrl<br/>clickCount · lastClickedAt<br/>createdAt · expiresAt TTL)]
@@ -24,4 +24,4 @@ flowchart LR
     R1 --> F1 --> DB
     U -->|visits short link| R2
     R2 --> F2 --> DB
-    F2 -->|301 Location| U
+    F2 -->|302 Location| U

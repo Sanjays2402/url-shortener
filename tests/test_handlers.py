@@ -172,8 +172,9 @@ def test_redirect_happy_path(mock_table):
 
     resp = redirect_app.lambda_handler(event, None)
 
-    assert resp["statusCode"] == 301
+    assert resp["statusCode"] == 302  # never 301: browsers would cache it forever
     assert resp["headers"]["Location"] == "https://example.com/long"
+    assert resp["headers"]["Cache-Control"] == "no-store"
 
     kwargs = mock_table.update_item.call_args.kwargs
     assert kwargs["Key"] == {"shortId": "aB3xK9q"}

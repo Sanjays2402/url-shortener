@@ -2,7 +2,7 @@
 
 A fully serverless URL shortener on AWS: paste a long URL into a single-page
 frontend, get a short link back — optionally with your own custom alias and
-an expiry — and every visit is a 301 redirect with an atomic click counter
+an expiry — and every visit is a 302 redirect with an atomic click counter
 and last-clicked timestamp. No servers, no containers, no maintenance.
 
 ## Architecture
@@ -24,7 +24,8 @@ and last-clicked timestamp. No servers, no containers, no maintenance.
 2. **Redirect** — `GET /{id}` runs a single conditional `UpdateItem` that
    verifies the id exists and is not expired *and* atomically increments
    `clickCount` (`if_not_exists(clickCount, 0) + 1`) while stamping
-   `lastClickedAt`, then returns a `301` with the target in the `Location`
+   `lastClickedAt`, then returns a `302` (with `Cache-Control: no-store`, so repeat visits
+   still count and expiry still bites) with the target in the `Location`
    header. Unknown or expired ids get a `404` (expiry is enforced at read
    time, since DynamoDB's TTL sweeper can lag).
 3. **Stats** — `GET /stats/{id}` returns read-only click statistics for a link:
@@ -109,7 +110,7 @@ curl -s -X POST "$API/shorten" \
   -H 'Content-Type: application/json' \
   -d '{"url": "https://example.com/some/long/path", "alias": "my-link", "expiresIn": 604800}'
 
-# follow it (expect a 301 to the target)
+# follow it (expect a 302 to the target)
 curl -s -o /dev/null -w "%{http_code} -> %{redirect_url}\n" "$API/<shortId>"
 ```
 

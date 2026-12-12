@@ -76,6 +76,8 @@ Resources:
   # ------------------------------------------------------------------
   # POST /shorten — create a short link
   # ------------------------------------------------------------------
+  # Least privilege throughout: each function gets only the DynamoDB
+  # actions its handler actually calls, on this table only.
   ShortenFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -83,8 +85,11 @@ Resources:
       CodeUri: src/shorten/
       Handler: app.lambda_handler
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref UrlTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt UrlTable.Arn
       Events:
         ShortenApi:
           Type: HttpApi
@@ -103,8 +108,12 @@ Resources:
       CodeUri: src/redirect/
       Handler: app.lambda_handler
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref UrlTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:UpdateItem
+                - dynamodb:GetItem
+              Resource: !GetAtt UrlTable.Arn
       Events:
         RedirectApi:
           Type: HttpApi
@@ -126,8 +135,11 @@ Resources:
       CodeUri: src/stats/
       Handler: app.lambda_handler
       Policies:
-        - DynamoDBReadPolicy:
-            TableName: !Ref UrlTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt UrlTable.Arn
       Events:
         StatsApi:
           Type: HttpApi
@@ -146,8 +158,12 @@ Resources:
       CodeUri: src/delete/
       Handler: app.lambda_handler
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref UrlTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt UrlTable.Arn
       Events:
         DeleteApi:
           Type: HttpApi

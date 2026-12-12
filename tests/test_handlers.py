@@ -455,9 +455,8 @@ def test_template_parses_and_has_required_resources():
     stats_events = list(stats["Events"].values())[0]["Properties"]
     assert stats_events["Path"] == "/stats/{id}"
     assert stats_events["Method"] == "GET"
-    # stats is read-only: least-privilege read policy, not full CRUD
-    policies = stats["Policies"]
-    assert any("DynamoDBReadPolicy" in p for p in policies)
+    # stats is read-only: GetItem only, not a broad read/CRUD policy
+    assert "dynamodb:GetItem" in str(stats["Policies"])
 
     handlers = {
         resources["ShortenFunction"]["Properties"]["Handler"],
@@ -960,3 +959,26 @@ def test_template_has_delete_route():
     events = list(delete["Events"].values())[0]["Properties"]
     assert events["Path"] == "/{id}"
     assert events["Method"] == "DELETE"
+
+
+def test_template_policies_are_least_privilege():
+    text = (ROOT / "template.yaml").read_text()
+    assert "DynamoDBCrudPolicy" not in text
+    assert "DynamoDBReadPolicy" not in text
+    with open(ROOT / "template.yaml") as fh:
+        resources = yaml.safe_load(fh)["Resources"]
+
+    def actions(name):
+        return str(resources[name]["Properties"].get("Policies", ""))
+
+    assert "dynamodb:PutItem" in actions("ShortenFunction")
+    assert "dynamodb:DeleteItem" not in actions("ShortenFunction")
+    assert "dynamodb:UpdateItem" in actions("RedirectFunction")
+    assert "dynamodb:PutItem" not in actions("RedirectFunction")
+    assert "dynamodb:GetItem" in actions("StatsFunction")
+    assert "dynamodb:UpdateItem" not in actions("StatsFunction")
+    assert "dynamodb:DeleteItem" in actions("DeleteFunction")
+    assert "dynamodb:PutItem" not in actions("DeleteFunction")
+    assert "Policies" not in resources["HealthFunction"]["Properties"]
+    # no wildcard actions anywhere
+    assert "dynamodb:*" not in text

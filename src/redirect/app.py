@@ -230,5 +230,5 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     if target is None:
         log.error("Short link %s has an unusable targetUrl", short_id)
         return _server_error()
-    log.info("Redirect %s -> %s", short_id, target)
+    log.info("Redirect %s -> %s", short_id, urlsplit(target).hostname)
     return _redirect(_with_forwarded_query(target, event))

@@ -439,7 +439,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         if not short_id:
             return _json(500, {"error": "Could not mint a unique short id; try again."})
 
-    log.info("Created short link %s -> %s", short_id, url)
+    # Log the host only: full target URLs can carry signed query strings and
+    # other secrets that do not belong in CloudWatch.
+    log.info("Created short link %s -> %s", short_id, urlsplit(url).hostname)
     response: dict[str, Any] = {
         "shortId": short_id,
         "shortUrl": _short_url_for(event, short_id),

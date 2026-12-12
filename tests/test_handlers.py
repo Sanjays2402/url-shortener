@@ -1021,3 +1021,18 @@ def test_template_hardening_logging_encryption_retention():
 
     table = resources["UrlTable"]["Properties"]
     assert table["SSESpecification"]["SSEEnabled"] is True
+
+
+def test_logs_do_not_contain_target_query_secrets(mock_table, caplog):
+    import logging
+
+    with caplog.at_level(logging.INFO):
+        shorten_app.lambda_handler(
+            _post_event("https://example.com/reset?token=SUPERSECRET"), None
+        )
+        mock_table.update_item.return_value = {
+            "Attributes": {"targetUrl": "https://example.com/reset?token=SUPERSECRET"}
+        }
+        redirect_app.lambda_handler({"pathParameters": {"id": "aB3xK9q"}}, None)
+    assert "SUPERSECRET" not in caplog.text
+    assert "example.com" in caplog.text

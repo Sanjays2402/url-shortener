@@ -58,16 +58,38 @@ function looksLikeUrl(value) {
   }
 }
 
+function sanitizeHistory(value) {
+  // localStorage is user-editable and survives across versions of this
+  // page, so never trust its shape: a corrupt entry used to crash
+  // rendering (entry.shortUrl.replace on a non-string), and a
+  // javascript: shortUrl would become a clickable XSS link.
+  if (!Array.isArray(value)) return [];
+  const clean = [];
+  const seen = new Set();
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const { shortUrl, url } = entry;
+    if (typeof shortUrl !== "string" || typeof url !== "string") continue;
+    if (shortUrl.length > 2048 || url.length > 2048) continue;
+    if (!looksLikeUrl(shortUrl) || !looksLikeUrl(url)) continue;
+    if (seen.has(shortUrl)) continue;
+    seen.add(shortUrl);
+    clean.push({ shortUrl, url });
+    if (clean.length >= HISTORY_MAX) break;
+  }
+  return clean;
+}
+
 function loadHistory() {
   try {
-    return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    return sanitizeHistory(JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]"));
   } catch {
     return [];
   }
 }
 
 function saveHistory(entries) {
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(entries.slice(0, HISTORY_MAX)));
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(sanitizeHistory(entries)));
 }
 
 function renderHistory() {

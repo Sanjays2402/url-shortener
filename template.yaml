@@ -54,6 +54,12 @@ Resources:
         ThrottlingBurstLimit: 20
         ThrottlingRateLimit: 10
         DetailedMetricsEnabled: true
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiLogGroup.Arn
+        Format: >-
+          {"requestId":"$context.requestId","ip":"$context.identity.sourceIp",
+          "method":"$context.httpMethod","route":"$context.routeKey",
+          "status":"$context.status","latency":"$context.responseLatency"}
 
   # ------------------------------------------------------------------
   # DynamoDB table: shortId -> targetUrl (+ click stats, optional TTL)
@@ -71,6 +77,8 @@ Resources:
           KeyType: HASH
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
       # Items carrying an ``expiresAt`` epoch-seconds attribute self-delete.
       TimeToLiveSpecification:
         AttributeName: expiresAt
@@ -83,6 +91,7 @@ Resources:
   # actions its handler actually calls, on this table only.
   ShortenFunction:
     Type: AWS::Serverless::Function
+    DependsOn: ShortenFunctionLogGroup
     Properties:
       FunctionName: !Sub "${TableNamePrefix}-shorten"
       CodeUri: src/shorten/
@@ -106,6 +115,7 @@ Resources:
   # ------------------------------------------------------------------
   RedirectFunction:
     Type: AWS::Serverless::Function
+    DependsOn: RedirectFunctionLogGroup
     Properties:
       FunctionName: !Sub "${TableNamePrefix}-redirect"
       CodeUri: src/redirect/
@@ -133,6 +143,7 @@ Resources:
   # ------------------------------------------------------------------
   StatsFunction:
     Type: AWS::Serverless::Function
+    DependsOn: StatsFunctionLogGroup
     Properties:
       FunctionName: !Sub "${TableNamePrefix}-stats"
       CodeUri: src/stats/
@@ -156,6 +167,7 @@ Resources:
   # ------------------------------------------------------------------
   DeleteFunction:
     Type: AWS::Serverless::Function
+    DependsOn: DeleteFunctionLogGroup
     Properties:
       FunctionName: !Sub "${TableNamePrefix}-delete"
       CodeUri: src/delete/
@@ -180,6 +192,7 @@ Resources:
   # ------------------------------------------------------------------
   HealthFunction:
     Type: AWS::Serverless::Function
+    DependsOn: HealthFunctionLogGroup
     Properties:
       FunctionName: !Sub "${TableNamePrefix}-health"
       CodeUri: src/health/
@@ -191,6 +204,41 @@ Resources:
             ApiId: !Ref UrlHttpApi
             Path: /health
             Method: GET
+
+  # ------------------------------------------------------------------
+  # Log groups with bounded retention (Lambda/API defaults never expire,
+  # which quietly grows a CloudWatch bill)
+  # ------------------------------------------------------------------
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/apigateway/${TableNamePrefix}"
+      RetentionInDays: 14
+  ShortenFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${TableNamePrefix}-shorten"
+      RetentionInDays: 14
+  RedirectFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${TableNamePrefix}-redirect"
+      RetentionInDays: 14
+  StatsFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${TableNamePrefix}-stats"
+      RetentionInDays: 14
+  DeleteFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${TableNamePrefix}-delete"
+      RetentionInDays: 14
+  HealthFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${TableNamePrefix}-health"
+      RetentionInDays: 14
 
   # ------------------------------------------------------------------
   # S3 bucket hosting the static frontend (index.html etc.)
@@ -210,6 +258,21 @@ Resources:
       WebsiteConfiguration:
         IndexDocument: index.html
         ErrorDocument: index.html
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+          - Id: ExpireOldFrontendVersions
+            Status: Enabled
+            NoncurrentVersionExpirationInDays: 30
 
   FrontendBucketPolicy:
     Type: AWS::S3::BucketPolicy

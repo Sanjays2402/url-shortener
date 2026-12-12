@@ -995,3 +995,29 @@ def test_template_outputs_include_named_stage():
         assert "${StageName}" in value[2]
         assert "${StageName}" not in value[1]
     assert template["Outputs"]["ShortenEndpoint"]["Value"][2].endswith("/shorten")
+
+
+def test_template_hardening_logging_encryption_retention():
+    with open(ROOT / "template.yaml") as fh:
+        resources = yaml.safe_load(fh)["Resources"]
+
+    # every function and the API log to groups that expire
+    for name in (
+        "ShortenFunction", "RedirectFunction", "StatsFunction",
+        "DeleteFunction", "HealthFunction",
+    ):
+        group = resources[f"{name}LogGroup"]["Properties"]
+        assert group["RetentionInDays"] == 14
+        assert resources[name]["DependsOn"] == f"{name}LogGroup"
+    assert resources["ApiLogGroup"]["Properties"]["RetentionInDays"] == 14
+    assert "AccessLogSettings" in resources["UrlHttpApi"]["Properties"]
+
+    bucket = resources["FrontendBucket"]["Properties"]
+    sse = bucket["BucketEncryption"]["ServerSideEncryptionConfiguration"][0]
+    assert sse["ServerSideEncryptionByDefault"]["SSEAlgorithm"] == "AES256"
+    assert bucket["VersioningConfiguration"]["Status"] == "Enabled"
+    rules = bucket["LifecycleConfiguration"]["Rules"]
+    assert any("AbortIncompleteMultipartUpload" in r for r in rules)
+
+    table = resources["UrlTable"]["Properties"]
+    assert table["SSESpecification"]["SSEEnabled"] is True

@@ -50,6 +50,11 @@
                 <option value="2592000">30 days</option>
               </select>
             </div>
+            <div class="option">
+              <label class="field-label" for="max-clicks-input">Max clicks <span class="opt">optional</span></label>
+              <input id="max-clicks-input" type="number" min="1" max="1000000" step="1"
+                     inputmode="numeric" autocomplete="off" placeholder="Unlimited" />
+            </div>
           </div>
           <p id="form-error" class="form-error" role="alert" hidden></p>
         </form>

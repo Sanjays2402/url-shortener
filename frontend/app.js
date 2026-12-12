@@ -12,6 +12,7 @@ const form = document.getElementById("shorten-form");
 const input = document.getElementById("url-input");
 const aliasInput = document.getElementById("alias-input");
 const expirySelect = document.getElementById("expiry-select");
+const maxClicksInput = document.getElementById("max-clicks-input");
 const button = document.getElementById("shorten-btn");
 const formError = document.getElementById("form-error");
 const result = document.getElementById("result");
@@ -90,7 +91,11 @@ function sanitizeHistory(value) {
     if (!looksLikeUrl(shortUrl) || !looksLikeUrl(url)) continue;
     if (seen.has(shortUrl)) continue;
     seen.add(shortUrl);
-    clean.push({ shortUrl, url });
+    const entryOut = { shortUrl, url };
+    if (typeof entry.deleteToken === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(entry.deleteToken)) {
+      entryOut.deleteToken = entry.deleteToken;
+    }
+    clean.push(entryOut);
     if (clean.length >= HISTORY_MAX) break;
   }
   return clean;
@@ -127,15 +132,54 @@ function renderHistory() {
     dest.textContent = entry.url.replace(/^https?:\/\//, "");
 
     li.append(link, dest);
+    if (entry.deleteToken) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "history-delete";
+      del.textContent = "Delete";
+      del.title = "Delete this short link";
+      del.addEventListener("click", () => deleteHistoryEntry(entry, del));
+      li.appendChild(del);
+    }
     historyList.appendChild(li);
   }
 }
 
-function pushHistory(shortUrl, url) {
+function pushHistory(shortUrl, url, deleteToken) {
   const entries = loadHistory().filter((e) => e.shortUrl !== shortUrl);
-  entries.unshift({ shortUrl, url });
+  const entry = { shortUrl, url };
+  if (deleteToken) entry.deleteToken = deleteToken;
+  entries.unshift(entry);
   saveHistory(entries);
   renderHistory();
+}
+
+async function deleteHistoryEntry(entry, button) {
+  const base = apiBase();
+  if (!base || !entry.deleteToken) return;
+  let shortId;
+  try {
+    shortId = new URL(entry.shortUrl).pathname.split("/").filter(Boolean).pop();
+  } catch {
+    return;
+  }
+  if (!shortId) return;
+  button.disabled = true;
+  try {
+    const response = await fetch(`${base}/${encodeURIComponent(shortId)}`, {
+      method: "DELETE",
+      headers: { "X-Delete-Token": entry.deleteToken },
+    });
+    if (response.status !== 204 && response.status !== 404) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || `Server returned ${response.status}.`);
+    }
+    saveHistory(loadHistory().filter((e) => e.shortUrl !== entry.shortUrl));
+    renderHistory();
+  } catch (err) {
+    button.disabled = false;
+    showError(err.message || "Could not delete that link.");
+  }
 }
 
 let submitInFlight = false;
@@ -167,6 +211,13 @@ form.addEventListener("submit", async (event) => {
   }
 
   const expiresIn = expirySelect.value ? Number(expirySelect.value) : undefined;
+  const maxClicksRaw = maxClicksInput.value.trim();
+  const maxClicks = maxClicksRaw ? Number(maxClicksRaw) : undefined;
+  if (maxClicks !== undefined && (!Number.isInteger(maxClicks) || maxClicks < 1 || maxClicks > 1000000)) {
+    showError("Max clicks must be a whole number between 1 and 1,000,000.");
+    maxClicksInput.focus();
+    return;
+  }
   // Capture the label now: the select can change while the request flies.
   const expiryLabel = expiresIn
     ? expirySelect.options[expirySelect.selectedIndex].textContent
@@ -178,6 +229,7 @@ form.addEventListener("submit", async (event) => {
     const payload = { url: raw };
     if (alias) payload.alias = alias;
     if (expiresIn) payload.expiresIn = expiresIn;
+    if (maxClicks) payload.maxClicks = maxClicks;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     let response;
@@ -207,10 +259,13 @@ form.addEventListener("submit", async (event) => {
     if (data.expiresAt && expiryLabel) {
       targetLine.textContent += ` · expires in ${expiryLabel.toLowerCase()}`;
     }
+    if (data.maxClicks) {
+      targetLine.textContent += ` · stops after ${data.maxClicks} click${data.maxClicks === 1 ? "" : "s"}`;
+    }
     result.hidden = false;
     copyBtn.textContent = "Copy";
     copyBtn.classList.remove("copied");
-    pushHistory(data.shortUrl, raw);
+    pushHistory(data.shortUrl, raw, data.deleteToken);
   } catch (err) {
     showError(err.message || "Something went wrong. Try again.");
   } finally {
@@ -245,4 +300,5 @@ clearHistory.addEventListener("click", () => {
 
 input.addEventListener("input", hideError);
 aliasInput.addEventListener("input", hideError);
+maxClicksInput.addEventListener("input", hideError);
 renderHistory();

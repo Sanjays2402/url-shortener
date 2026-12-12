@@ -105,3 +105,25 @@ def test_frontend_alias_validation_matches_server():
     assert evaluate('__api.looksLikeAlias("---")') is False
     assert evaluate('__api.looksLikeAlias("shorten")') is False
     assert evaluate('__api.looksLikeAlias("HEALTH")') is False
+
+
+def test_history_keeps_valid_delete_token_and_drops_junk():
+    raw = json.dumps(
+        [
+            {"shortUrl": "https://sho.rt/abc", "url": "https://example.com",
+             "deleteToken": "a" * 43},
+            {"shortUrl": "https://sho.rt/def", "url": "https://example.com",
+             "deleteToken": "not a token!!"},
+        ]
+    )
+    entries = load_history(raw)
+    assert entries[0]["deleteToken"] == "a" * 43
+    assert "deleteToken" not in entries[1]
+
+
+def test_frontend_has_max_clicks_control():
+    html = (ROOT / "frontend" / "index.html").read_text()
+    assert 'id="max-clicks-input"' in html
+    js = (ROOT / "frontend" / "app.js").read_text()
+    assert "payload.maxClicks" in js
+    assert "X-Delete-Token" in js

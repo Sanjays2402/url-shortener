@@ -268,12 +268,33 @@ def _is_own_host(event: dict[str, Any], url: str) -> bool:
     return target_host == own
 
 
+_HOST_HEADER_PATTERN = re.compile(
+    r"^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?$"
+)
+
+
 def _short_url_for(event: dict[str, Any], short_id: str) -> str:
+    """Absolute short URL for the response, built from the request itself.
+
+    Header casing varies by gateway flavour, x-forwarded-proto can carry a
+    comma list ("https, http") or outright junk when a client sets it, and
+    the Host header is client-controlled too. Anything that does not look
+    like a plain host falls back to the gateway's own domainName, and if
+    even that is missing the URL is returned path-only rather than as a
+    broken "https:///id".
+    """
     headers = event.get("headers") or {}
-    host = headers.get("host") or headers.get("Host", "")
-    proto = headers.get("x-forwarded-proto", "https")
-    stage = (event.get("requestContext") or {}).get("stage") or ""
-    prefix = f"/{stage}" if stage and stage != "$default" else ""
+    lowered = {str(k).lower(): str(v) for k, v in headers.items() if v is not None}
+    proto = lowered.get("x-forwarded-proto", "https").split(",")[0].strip().lower()
+    if proto not in ("http", "https"):
+        proto = "https"
+    host = lowered.get("host", "").strip()
+    if not _HOST_HEADER_PATTERN.match(host):
+        host = str((event.get("requestContext") or {}).get("domainName") or "").strip()
+    stage = str((event.get("requestContext") or {}).get("stage") or "")
+    prefix = f"/{stage}" if stage and stage != "$default" and re.fullmatch(r"[A-Za-z0-9_-]+", stage) else ""
+    if not host or not _HOST_HEADER_PATTERN.match(host):
+        return f"{prefix}/{short_id}"
     return f"{proto}://{host}{prefix}/{short_id}"
 
 

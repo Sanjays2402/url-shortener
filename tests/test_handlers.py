@@ -604,3 +604,29 @@ def test_generate_short_id_never_mints_reserved_words(monkeypatch):
     draws = iter("healthz" + "aB3xK9q")  # first draw is a reserved word
     monkeypatch.setattr(shorten_app.secrets, "choice", lambda alphabet: next(draws))
     assert shorten_app.generate_short_id() == "aB3xK9q"
+
+
+def test_short_url_header_casing_and_proto_list(mock_table):
+    event = _post_event("https://example.com/x")
+    event["headers"] = {"Host": "sho.rt", "X-Forwarded-Proto": "https, http"}
+    resp = shorten_app.lambda_handler(event, None)
+    assert json.loads(resp["body"])["shortUrl"].startswith("https://sho.rt/")
+
+
+def test_short_url_ignores_junk_proto_and_host(mock_table):
+    event = _post_event("https://example.com/x")
+    event["headers"] = {"host": "evil.example/path", "x-forwarded-proto": "javascript"}
+    event["requestContext"] = {"stage": "$default", "domainName": "api.example.com"}
+    resp = shorten_app.lambda_handler(event, None)
+    short_url = json.loads(resp["body"])["shortUrl"]
+    assert short_url.startswith("https://api.example.com/")
+    assert "evil" not in short_url
+
+
+def test_short_url_path_only_without_any_host(mock_table):
+    event = _post_event("https://example.com/x")
+    event["headers"] = {}
+    event["requestContext"] = {"stage": "$default"}
+    resp = shorten_app.lambda_handler(event, None)
+    payload = json.loads(resp["body"])
+    assert payload["shortUrl"] == f"/{payload['shortId']}"

@@ -69,6 +69,19 @@
         </div>
       </section>
 
+      <section class="card stats-card" aria-label="check link stats">
+        <form id="stats-form" novalidate>
+          <label class="field-label" for="stats-input">Check a short link</label>
+          <div class="input-row">
+            <input id="stats-input" type="text" autocomplete="off" spellcheck="false"
+                   placeholder="Paste a short link or its id" />
+            <button id="stats-btn" type="submit"><span class="btn-label">Stats</span></button>
+          </div>
+          <p id="stats-error" class="form-error" role="alert" hidden></p>
+          <dl id="stats-result" class="stats-result" hidden></dl>
+        </form>
+      </section>
+
       <section id="history-section" class="history" hidden aria-label="recent links">
         <h2 class="history-title">Recent</h2>
         <ul id="history-list" class="history-list"></ul>

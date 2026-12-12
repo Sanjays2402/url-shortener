@@ -387,3 +387,57 @@ body {
   #shorten-btn { padding: 13px; }
   .stack { display: none; }
 }
+
+/* ---- stats lookup ---- */
+.stats-card { margin-top: 22px; }
+
+#stats-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  padding: 12px 14px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+#stats-input:focus { border-color: var(--gold); }
+#stats-input::placeholder { color: var(--faint); }
+
+#stats-btn {
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 12px 20px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+#stats-btn:hover { border-color: var(--gold); background: var(--gold-soft); }
+#stats-btn:disabled { opacity: 0.5; cursor: wait; }
+
+.stats-result {
+  margin: 16px 0 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 18px;
+  font-size: 13px;
+}
+
+.stats-result dt {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  padding-top: 2px;
+}
+
+.stats-result dd { margin: 0; color: var(--muted); word-break: break-all; }

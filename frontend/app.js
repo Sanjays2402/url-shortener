@@ -22,6 +22,11 @@ const copyBtn = document.getElementById("copy-btn");
 const historySection = document.getElementById("history-section");
 const historyList = document.getElementById("history-list");
 const clearHistory = document.getElementById("clear-history");
+const statsForm = document.getElementById("stats-form");
+const statsInput = document.getElementById("stats-input");
+const statsBtn = document.getElementById("stats-btn");
+const statsError = document.getElementById("stats-error");
+const statsResult = document.getElementById("stats-result");
 
 const HISTORY_KEY = "minify:history";
 const HISTORY_MAX = 8;
@@ -302,3 +307,75 @@ input.addEventListener("input", hideError);
 aliasInput.addEventListener("input", hideError);
 maxClicksInput.addEventListener("input", hideError);
 renderHistory();
+
+function parseShortId(value) {
+  // Accept a bare id, a full short URL, or a stats URL for the same link.
+  const raw = String(value || "").trim();
+  if (/^[A-Za-z0-9_-]{1,32}$/.test(raw)) return raw;
+  try {
+    const parts = new URL(raw).pathname.split("/").filter(Boolean);
+    const last = parts[parts.length - 1] || "";
+    return /^[A-Za-z0-9_-]{1,32}$/.test(last) ? last : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatStatsDate(value) {
+  if (!value) return "never";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+statsForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  statsError.hidden = true;
+  statsResult.hidden = true;
+  const shortId = parseShortId(statsInput.value);
+  if (!shortId) {
+    statsError.textContent = "Paste a short link or its id.";
+    statsError.hidden = false;
+    statsInput.focus();
+    return;
+  }
+  const base = apiBase();
+  if (!base) {
+    statsError.textContent = "API not configured yet: set API_BASE in app.js after deploying.";
+    statsError.hidden = false;
+    return;
+  }
+  statsBtn.disabled = true;
+  try {
+    const response = await fetch(`${base}/stats/${encodeURIComponent(shortId)}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `Server returned ${response.status}.`);
+    }
+    const rows = [
+      ["Target", data.targetUrl],
+      ["Clicks", String(data.clickCount)],
+      ["Created", formatStatsDate(data.createdAt)],
+      ["Last click", formatStatsDate(data.lastClickedAt)],
+    ];
+    if (data.expiresAt) {
+      rows.push(["Expires", new Date(data.expiresAt * 1000).toLocaleString()]);
+    }
+    if (data.maxClicks) {
+      rows.push(["Clicks left", `${data.clicksRemaining} of ${data.maxClicks}`]);
+    }
+    statsResult.innerHTML = "";
+    for (const [term, value] of rows) {
+      const dt = document.createElement("dt");
+      dt.textContent = term;
+      const dd = document.createElement("dd");
+      dd.textContent = value == null ? "" : String(value);
+      statsResult.append(dt, dd);
+    }
+    statsResult.hidden = false;
+  } catch (err) {
+    statsError.textContent = err.message || "Could not load stats.";
+    statsError.hidden = false;
+  } finally {
+    statsBtn.disabled = false;
+  }
+});

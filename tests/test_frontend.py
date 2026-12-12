@@ -37,7 +37,7 @@ const sandbox = {
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 const src = fs.readFileSync(process.env.APP_JS, "utf8");
-vm.runInContext(src + "\n;globalThis.__api = { loadHistory, looksLikeUrl, looksLikeAlias };", sandbox);
+vm.runInContext(src + "\n;globalThis.__api = { loadHistory, looksLikeUrl, looksLikeAlias, parseShortId };", sandbox);
 const expr = process.env.EXPR;
 const result = expr ? vm.runInContext(expr, sandbox) : sandbox.__api.loadHistory();
 process.stdout.write(JSON.stringify(result));
@@ -127,3 +127,12 @@ def test_frontend_has_max_clicks_control():
     js = (ROOT / "frontend" / "app.js").read_text()
     assert "payload.maxClicks" in js
     assert "X-Delete-Token" in js
+
+
+def test_parse_short_id_accepts_ids_and_urls():
+    assert evaluate('__api.parseShortId("aB3xK9q")') == "aB3xK9q"
+    assert evaluate('__api.parseShortId("https://sho.rt/aB3xK9q")') == "aB3xK9q"
+    assert evaluate('__api.parseShortId("https://sho.rt/stats/my-link")') == "my-link"
+    assert evaluate('__api.parseShortId("  my-link  ")') == "my-link"
+    assert evaluate('__api.parseShortId("not a link!!")') is None
+    assert evaluate('__api.parseShortId("")') is None

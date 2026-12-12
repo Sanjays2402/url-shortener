@@ -55,6 +55,8 @@ and last-clicked timestamp. No servers, no containers, no maintenance.
    10 req/s with a burst of 20, with detailed metrics enabled, so the public
    `/shorten` endpoint can't be abused into a DynamoDB bill.
 
+Full endpoint, field, and error reference: [docs/api.md](docs/api.md).
+
 ## Deploy
 
 Prerequisites: AWS CLI configured with credentials, plus the

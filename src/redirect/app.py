@@ -27,6 +27,7 @@ import re
 import time
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import boto3
 from botocore.exceptions import ClientError
@@ -103,7 +104,37 @@ def _redirect(target: str) -> dict[str, Any]:
     }
 
 
-def _preview_redirect(table, short_id: str, now: int) -> dict[str, Any]:
+def _with_forwarded_query(target: str, event: dict[str, Any]) -> str:
+    """Forward query params from the short link onto the target.
+
+    ``sho.rt/abc?utm_source=newsletter`` lands on the target with the UTM
+    tags attached, which is how campaign links are usually shared. Params
+    already present on the stored target win, so a visitor cannot override
+    a signed or fixed parameter, and the target string itself is never
+    re-encoded (signed URLs stay byte-identical apart from the append).
+    """
+    incoming: list[tuple[str, str]] = []
+    multi = event.get("multiValueQueryStringParameters") or {}
+    if multi:
+        for key, values in multi.items():
+            for value in values or [""]:
+                incoming.append((str(key), "" if value is None else str(value)))
+    else:
+        single = event.get("queryStringParameters") or {}
+        incoming = [(str(k), "" if v is None else str(v)) for k, v in single.items()]
+    if not incoming:
+        return target
+    existing = {key for key, _ in parse_qsl(urlsplit(target).query, keep_blank_values=True)}
+    extra = [(k, v) for k, v in incoming if k not in existing]
+    if not extra:
+        return target
+    base, _, fragment = target.partition("#")
+    separator = "&" if "?" in base else "?"
+    merged = f"{base}{separator}{urlencode(extra)}"
+    return f"{merged}#{fragment}" if fragment else merged
+
+
+def _preview_redirect(table, short_id: str, now: int, event: dict[str, Any]) -> dict[str, Any]:
     """Resolve a preview/HEAD request read-only, without counting a click."""
     try:
         result = table.get_item(
@@ -120,7 +151,7 @@ def _preview_redirect(table, short_id: str, now: int) -> dict[str, Any]:
     item = result.get("Item")
     if item is None or ("expiresAt" in item and item["expiresAt"] <= now):
         return _not_found("Short link not found or expired.")
-    return _redirect(item["targetUrl"])
+    return _redirect(_with_forwarded_query(item["targetUrl"], event))
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -134,7 +165,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     table = _get_table()
     if _is_preview_request(event):
-        return _preview_redirect(table, short_id, now)
+        return _preview_redirect(table, short_id, now, event)
     try:
         response = table.update_item(
             Key={"shortId": short_id},
@@ -167,4 +198,4 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     target = response["Attributes"]["targetUrl"]
     log.info("Redirect %s -> %s", short_id, target)
-    return _redirect(target)
+    return _redirect(_with_forwarded_query(target, event))

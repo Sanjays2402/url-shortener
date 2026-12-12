@@ -29,7 +29,9 @@ and last-clicked timestamp. No servers, no containers, no maintenance.
    header. Unknown or expired ids get a `404` (expiry is enforced at read
    time, since DynamoDB's TTL sweeper can lag). Link-preview crawlers
    (Slack, Discord, Twitter, and friends) and `HEAD` requests still get
-   the redirect but do not count as clicks.
+   the redirect but do not count as clicks. Query parameters on the
+   short link (UTM tags and the like) are forwarded onto the target,
+   unless the target already carries that parameter.
 3. **Stats** — `GET /stats/{id}` returns read-only click statistics for a link:
    `targetUrl`, `clickCount`, `createdAt`, `lastClickedAt` (null until the first
    click), and `expiresAt` when the link has an expiry. It is a plain DynamoDB

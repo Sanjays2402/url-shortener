@@ -711,3 +711,47 @@ def test_redirect_normal_browser_still_counts(mock_table):
     resp = redirect_app.lambda_handler(event, None)
     assert resp["statusCode"] == 302
     mock_table.update_item.assert_called_once()
+
+
+def _redirect_event(**extra):
+    event = {"pathParameters": {"id": "aB3xK9q"}}
+    event.update(extra)
+    return event
+
+
+def test_redirect_forwards_query_params(mock_table):
+    mock_table.update_item.return_value = {"Attributes": {"targetUrl": "https://example.com/landing"}}
+    resp = redirect_app.lambda_handler(
+        _redirect_event(queryStringParameters={"utm_source": "newsletter", "utm_medium": "email"}),
+        None,
+    )
+    assert resp["headers"]["Location"] == (
+        "https://example.com/landing?utm_source=newsletter&utm_medium=email"
+    )
+
+
+def test_redirect_target_params_win_over_forwarded(mock_table):
+    mock_table.update_item.return_value = {
+        "Attributes": {"targetUrl": "https://example.com/landing?ref=fixed&sig=Ab%2F123#top"}
+    }
+    resp = redirect_app.lambda_handler(
+        _redirect_event(queryStringParameters={"ref": "visitor", "utm_source": "x y"}), None
+    )
+    # stored query stays byte-identical, new params append before the fragment
+    assert resp["headers"]["Location"] == (
+        "https://example.com/landing?ref=fixed&sig=Ab%2F123&utm_source=x+y#top"
+    )
+
+
+def test_redirect_forwards_multi_value_params(mock_table):
+    mock_table.update_item.return_value = {"Attributes": {"targetUrl": "https://example.com/x"}}
+    resp = redirect_app.lambda_handler(
+        _redirect_event(multiValueQueryStringParameters={"tag": ["a", "b"]}), None
+    )
+    assert resp["headers"]["Location"] == "https://example.com/x?tag=a&tag=b"
+
+
+def test_redirect_without_query_is_unchanged(mock_table):
+    mock_table.update_item.return_value = {"Attributes": {"targetUrl": "https://example.com/x?a=1"}}
+    resp = redirect_app.lambda_handler(_redirect_event(queryStringParameters=None), None)
+    assert resp["headers"]["Location"] == "https://example.com/x?a=1"

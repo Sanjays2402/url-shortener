@@ -779,3 +779,39 @@ def test_redirect_missing_attributes_is_500(mock_table):
     mock_table.update_item.return_value = {}
     resp = redirect_app.lambda_handler({"pathParameters": {"id": "aB3xK9q"}}, None)
     assert resp["statusCode"] == 500
+
+
+def test_stats_read_is_strongly_consistent_and_uncached(mock_table):
+    mock_table.get_item.return_value = {"Item": {"targetUrl": "https://example.com/x"}}
+    resp = stats_app.lambda_handler({"pathParameters": {"id": "abc1234"}}, None)
+    assert mock_table.get_item.call_args.kwargs["ConsistentRead"] is True
+    assert resp["headers"]["Cache-Control"] == "no-store"
+
+
+def test_stats_reports_seconds_until_expiry(mock_table):
+    expires = int(__import__("time").time()) + 600
+    mock_table.get_item.return_value = {
+        "Item": {"targetUrl": "https://example.com/x", "expiresAt": expires}
+    }
+    resp = stats_app.lambda_handler({"pathParameters": {"id": "abc1234"}}, None)
+    payload = json.loads(resp["body"])
+    assert 590 <= payload["expiresInSeconds"] <= 600
+
+
+def test_stats_corrupt_numeric_fields_do_not_crash(mock_table):
+    mock_table.get_item.return_value = {
+        "Item": {
+            "targetUrl": "https://example.com/x",
+            "clickCount": "lots",
+            "expiresAt": "never",
+        }
+    }
+    resp = stats_app.lambda_handler({"pathParameters": {"id": "abc1234"}}, None)
+    assert resp["statusCode"] == 200
+    assert json.loads(resp["body"])["clickCount"] == 0
+
+
+def test_stats_missing_target_is_500(mock_table):
+    mock_table.get_item.return_value = {"Item": {"clickCount": 3}}
+    resp = stats_app.lambda_handler({"pathParameters": {"id": "abc1234"}}, None)
+    assert resp["statusCode"] == 500

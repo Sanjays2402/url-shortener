@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -16,11 +23,18 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install test dependencies
-        run: pip install boto3 pytest pyyaml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
 
-      - name: Compile check
-        run: python -m py_compile src/shorten/app.py src/redirect/app.py
+      - name: Install test dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Compile check (every Lambda handler)
+        run: python -m py_compile src/*/app.py
+
+      - name: Frontend syntax check
+        run: node --check frontend/app.js
 
       - name: Run unit tests
         run: python -m pytest tests/ -v

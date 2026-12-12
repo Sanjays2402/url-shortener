@@ -98,17 +98,21 @@ Beyond the free tier, cost is effectively pay-per-use pennies.
 ## Testing
 
 ```bash
-# unit tests (mocked DynamoDB, no AWS credentials needed)
+# unit tests (mocked DynamoDB, no AWS credentials needed;
+# frontend tests also need Node on PATH)
+pip install -r requirements-dev.txt
 python -m pytest tests/ -v
 
-# compile check
-python -m py_compile src/shorten/app.py src/redirect/app.py
+# compile and syntax checks
+python -m py_compile src/*/app.py
+node --check frontend/app.js
 
 # validate the SAM template before deploying
 sam validate --lint
 ```
 
-CI (`.github/workflows/ci.yml`) runs the pytest suite plus `sam validate`
+CI (`.github/workflows/ci.yml`) runs the pytest suite, a compile check on
+every handler, a frontend syntax check, plus `sam validate`
 on every push to `main` and every PR.
 
 End-to-end after deploying:

@@ -1,0 +1,5 @@
+# Test-only dependencies. The Lambdas themselves use only the boto3 that
+# ships with the Python 3.12 runtime, so nothing here is deployed.
+boto3>=1.34
+pytest>=8.0
+PyYAML>=6.0

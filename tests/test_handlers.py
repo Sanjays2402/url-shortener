@@ -1036,3 +1036,12 @@ def test_logs_do_not_contain_target_query_secrets(mock_table, caplog):
         redirect_app.lambda_handler({"pathParameters": {"id": "aB3xK9q"}}, None)
     assert "SUPERSECRET" not in caplog.text
     assert "example.com" in caplog.text
+
+
+@pytest.mark.parametrize("length,status", [(63, 200), (64, 400)])
+def test_shorten_hostname_label_boundary(mock_table, length, status):
+    url = "https://sub." + "a" * length + ".example/path"
+    resp = shorten_app.lambda_handler(_post_event(url), None)
+    assert resp["statusCode"] == status
+    if status == 400:
+        mock_table.put_item.assert_not_called()

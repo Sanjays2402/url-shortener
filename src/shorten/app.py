@@ -163,6 +163,8 @@ def is_valid_url(raw: Any) -> bool:
     # A hostname is labels of letters/digits/hyphens (or an IP literal,
     # which urlsplit has already bracket-checked). Underscores and other
     # punctuation in the host mean the URL will not resolve as written.
+    if ":" not in hostname and any(len(label) > 63 for label in hostname.split(".")):
+        return False
     if ":" not in hostname and not re.fullmatch(
         r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*",
         hostname,

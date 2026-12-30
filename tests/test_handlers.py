@@ -580,6 +580,37 @@ def test_shorten_stores_normalized_url(mock_table):
     assert item["targetUrl"] == "https://example.com/Long"
 
 
+@pytest.mark.parametrize(
+    "raw, stored",
+    [
+        ("https://m\u00fcnchen.de/x", "https://xn--mnchen-3ya.de/x"),
+        ("https://example.com./", "https://example.com/"),
+        ("https://t\u0435st.example.:443/Case?Q=A#B", "https://xn--tst-rdd.example/Case?Q=A#B"),
+    ],
+)
+def test_shorten_and_stats_use_the_ascii_hostname(mock_table, raw, stored):
+    response = shorten_app.lambda_handler(_post_event(raw), None)
+    assert response["statusCode"] == 200
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["targetUrl"] == stored
+
+    mock_table.get_item.return_value = {"Item": item}
+    event = {"pathParameters": {"id": json.loads(response["body"])["shortId"]}}
+    stats = stats_app.lambda_handler(event, None)
+    assert stats["statusCode"] == 200
+    assert json.loads(stats["body"])["targetUrl"] == stored
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["example.com..", "x" * 64 + ".example", "\u00fc" * 60 + ".example"],
+)
+def test_shorten_refuses_invalid_idna_labels(mock_table, host):
+    response = shorten_app.lambda_handler(_post_event(f"https://{host}/"), None)
+    assert response["statusCode"] == 400
+    mock_table.put_item.assert_not_called()
+
+
 def test_shorten_rejects_own_short_links(mock_table):
     # _post_event serves the API from abc123.execute-api.us-east-1.amazonaws.com
     for url in [

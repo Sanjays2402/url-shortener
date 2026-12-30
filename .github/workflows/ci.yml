@@ -47,4 +47,4 @@ jobs:
       - uses: aws-actions/setup-sam@v2
 
       - name: Validate SAM template
-        run: sam validate
+        run: sam validate --region us-east-1

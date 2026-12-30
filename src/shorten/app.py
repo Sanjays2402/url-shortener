@@ -38,6 +38,7 @@ log = logging.getLogger()
 log.setLevel(logging.INFO)
 
 MAX_URL_LENGTH = 2048
+MAX_HOSTNAME_LENGTH = 253
 ID_LENGTH = 7
 # No 0/O or 1/l/I: short ids get read aloud and typed by hand, and those
 # pairs are where transcription errors happen.
@@ -170,6 +171,8 @@ def is_valid_url(raw: Any) -> bool:
     try:
         hostname = _ascii_hostname(hostname)
     except UnicodeError:
+        return False
+    if len(hostname) > MAX_HOSTNAME_LENGTH:
         return False
     if not re.fullmatch(
         r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*",

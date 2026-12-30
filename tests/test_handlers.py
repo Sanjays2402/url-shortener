@@ -580,6 +580,37 @@ def test_shorten_stores_normalized_url(mock_table):
     assert item["targetUrl"] == "https://example.com/Long"
 
 
+@pytest.mark.parametrize(
+    "raw, stored",
+    [
+        ("https://m\u00fcnchen.de/x", "https://xn--mnchen-3ya.de/x"),
+        ("https://example.com./", "https://example.com/"),
+        ("https://t\u0435st.example.:443/Case?Q=A#B", "https://xn--tst-rdd.example/Case?Q=A#B"),
+    ],
+)
+def test_shorten_and_stats_use_the_ascii_hostname(mock_table, raw, stored):
+    response = shorten_app.lambda_handler(_post_event(raw), None)
+    assert response["statusCode"] == 200
+    item = mock_table.put_item.call_args.kwargs["Item"]
+    assert item["targetUrl"] == stored
+
+    mock_table.get_item.return_value = {"Item": item}
+    event = {"pathParameters": {"id": json.loads(response["body"])["shortId"]}}
+    stats = stats_app.lambda_handler(event, None)
+    assert stats["statusCode"] == 200
+    assert json.loads(stats["body"])["targetUrl"] == stored
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["example.com..", "x" * 64 + ".example", "\u00fc" * 60 + ".example"],
+)
+def test_shorten_refuses_invalid_idna_labels(mock_table, host):
+    response = shorten_app.lambda_handler(_post_event(f"https://{host}/"), None)
+    assert response["statusCode"] == 400
+    mock_table.put_item.assert_not_called()
+
+
 def test_shorten_rejects_own_short_links(mock_table):
     # _post_event serves the API from abc123.execute-api.us-east-1.amazonaws.com
     for url in [
@@ -1042,6 +1073,20 @@ def test_logs_do_not_contain_target_query_secrets(mock_table, caplog):
 def test_shorten_hostname_label_boundary(mock_table, length, status):
     url = "https://sub." + "a" * length + ".example/path"
     resp = shorten_app.lambda_handler(_post_event(url), None)
+    assert resp["statusCode"] == status
+    if status == 400:
+        mock_table.put_item.assert_not_called()
+
+
+@pytest.mark.parametrize("suffix,status", [
+    ("b" * 61, 200),          # 253 ASCII characters
+    ("b" * 61 + ".", 200),    # the root dot is not counted
+    ("b" * 62, 400),          # 254 ASCII characters
+    ("b" * 54 + ".ü", 400),   # 248 characters, 254 after IDNA
+])
+def test_shorten_hostname_total_length(mock_table, suffix, status):
+    host = ("a" * 63 + ".") * 3 + suffix
+    resp = shorten_app.lambda_handler(_post_event("https://" + host + "/path"), None)
     assert resp["statusCode"] == status
     if status == 400:
         mock_table.put_item.assert_not_called()

@@ -16,7 +16,7 @@ Request body:
 
 | Field       | Type   | Required | Notes                                             |
 |-------------|--------|----------|---------------------------------------------------|
-| `url`       | string | yes      | Absolute `http(s)` URL, up to 2048 characters. Embedded credentials, whitespace, and invalid ports are rejected. Stored in canonical form (lowercase host, default port dropped). URLs pointing back at this API are refused. |
+| `url`       | string | yes      | Absolute `http(s)` URL, up to 2048 characters. Embedded credentials, whitespace, and invalid ports are rejected. DNS names may contain up to 253 ASCII characters after IDNA conversion, excluding the trailing root dot. Stored with a lowercase ASCII host (Punycode for international domain names), no trailing root dot, and no default port. URLs pointing back at this API are refused. |
 | `alias`     | string | no       | Custom id, 3-32 characters of letters, numbers, `-`, `_`, starting and ending with a letter or number. Reserved words (`shorten`, `stats`, `health`, `api`, and similar) are rejected. |
 | `expiresIn` | number | no       | Link lifetime in whole seconds, 60 to 31,536,000 (365 days). |
 | `maxClicks` | number | no       | Click budget, 1 to 1,000,000. The link stops resolving once spent. |

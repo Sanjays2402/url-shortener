@@ -128,6 +128,11 @@ def _json(status: int, payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _ascii_hostname(hostname: str) -> str:
+    """Use the same ASCII labels for validation and storage."""
+    return hostname.encode("idna").decode("ascii").lower().removesuffix(".")
+
+
 def is_valid_url(raw: Any) -> bool:
     """A usable target: a non-empty http(s) URL with a real host.
 
@@ -160,10 +165,13 @@ def is_valid_url(raw: Any) -> bool:
         return False
     if port is not None and not 1 <= port <= 65535:
         return False
-    # A hostname is labels of letters/digits/hyphens (or an IP literal,
-    # which urlsplit has already bracket-checked). Underscores and other
-    # punctuation in the host mean the URL will not resolve as written.
-    if ":" not in hostname and not re.fullmatch(
+    if ":" in hostname:  # IPv6 literal, already bracket-checked by urlsplit
+        return True
+    try:
+        hostname = _ascii_hostname(hostname)
+    except UnicodeError:
+        return False
+    if not re.fullmatch(
         r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*",
         hostname,
     ):
@@ -182,11 +190,11 @@ def normalize_url(raw: str) -> str:
     """
     parts = urlsplit(raw.strip())
     scheme = parts.scheme.lower()
-    hostname = (parts.hostname or "").rstrip(".")
+    hostname = parts.hostname or ""
     if ":" in hostname:  # IPv6 literal
         host = f"[{hostname.lower()}]"
     else:
-        host = hostname.encode("idna").decode("ascii").lower()
+        host = _ascii_hostname(hostname)
     port = parts.port
     if port is not None and (scheme, port) not in (("http", 80), ("https", 443)):
         host = f"{host}:{port}"

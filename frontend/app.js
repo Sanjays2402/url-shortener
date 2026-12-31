@@ -19,6 +19,9 @@ const result = document.getElementById("result");
 const shortLinkEl = document.getElementById("short-link");
 const targetLine = document.getElementById("target-line");
 const copyBtn = document.getElementById("copy-btn");
+const qrResult = document.getElementById("qr-result");
+const qrCanvas = document.getElementById("qr-code");
+const qrDownload = document.getElementById("qr-download");
 const historySection = document.getElementById("history-section");
 const historyList = document.getElementById("history-list");
 const clearHistory = document.getElementById("clear-history");
@@ -43,6 +46,7 @@ function setBusy(busy) {
 }
 
 function showError(message) {
+  clearQr();
   formError.textContent = message;
   formError.hidden = false;
 }
@@ -187,13 +191,50 @@ async function deleteHistoryEntry(entry, button) {
   }
 }
 
-let submitInFlight = false;
+function clearQr() {
+  qrResult.hidden = true;
+  qrCanvas.width = 0;
+  qrDownload.removeAttribute("href");
+  qrDownload.removeAttribute("download");
+}
+
+function renderQr(shortUrl, shortId) {
+  const grid = qrMatrix(shortUrl);
+  const scale = 8, margin = 4; // Leave four white modules around every edge.
+  const side = grid.length + 2 * margin;
+  qrCanvas.width = qrCanvas.height = side * scale;
+  // Use an integer number of CSS pixels per module when the card has room.
+  qrCanvas.style.width = `${side * Math.round(192 / side)}px`;
+  const ctx = qrCanvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, qrCanvas.width, qrCanvas.height);
+  ctx.fillStyle = "#000";
+  grid.forEach((row, y) => row.forEach((dark, x) => {
+    if (dark) ctx.fillRect((x + margin) * scale, (y + margin) * scale, scale, scale);
+  }));
+  qrDownload.href = qrCanvas.toDataURL("image/png");
+  qrDownload.download = `qr-${shortId}.png`;
+  qrResult.hidden = false;
+}
+
+function resetResult() {
+  hideError();
+  result.hidden = true;
+  clearQr();
+}
+
+let activeRequest = null;
+form.addEventListener("reset", () => {
+  activeRequest?.abort();
+  activeRequest = null;
+  setBusy(false);
+  resetResult();
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (submitInFlight) return; // double Enter / double click mints one link
-  hideError();
-  result.hidden = true;
+  if (activeRequest) return; // double Enter / double click mints one link
+  resetResult();
 
   const raw = input.value.trim();
   if (!looksLikeUrl(raw)) {
@@ -228,14 +269,14 @@ form.addEventListener("submit", async (event) => {
     ? expirySelect.options[expirySelect.selectedIndex].textContent
     : null;
 
-  submitInFlight = true;
+  const controller = new AbortController();
+  activeRequest = controller;
   setBusy(true);
   try {
     const payload = { url: raw };
     if (alias) payload.alias = alias;
     if (expiresIn) payload.expiresIn = expiresIn;
     if (maxClicks) payload.maxClicks = maxClicks;
-    const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     let response;
     try {
@@ -254,6 +295,7 @@ form.addEventListener("submit", async (event) => {
       clearTimeout(timer);
     }
     const data = await response.json().catch(() => ({}));
+    if (activeRequest !== controller) return; // The form was reset during the request.
     if (!response.ok) {
       throw new Error(data.error || `Server returned ${response.status}.`);
     }
@@ -270,12 +312,20 @@ form.addEventListener("submit", async (event) => {
     result.hidden = false;
     copyBtn.textContent = "Copy";
     copyBtn.classList.remove("copied");
+    try {
+      renderQr(data.shortUrl, data.shortId);
+    } catch {
+      // A missing canvas context or oversized code must not break copying or history.
+      clearQr();
+    }
     pushHistory(data.shortUrl, raw, data.deleteToken);
   } catch (err) {
-    showError(err.message || "Something went wrong. Try again.");
+    if (activeRequest === controller) showError(err.message || "Something went wrong. Try again.");
   } finally {
-    submitInFlight = false;
-    setBusy(false);
+    if (activeRequest === controller) {
+      activeRequest = null;
+      setBusy(false);
+    }
   }
 });
 

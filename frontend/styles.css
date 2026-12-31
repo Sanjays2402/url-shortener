@@ -305,6 +305,22 @@ body {
   word-break: break-all;
 }
 
+.qr-result:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+#qr-code {
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+#qr-download { text-decoration: none; }
+
 /* ---- history ---- */
 .history { margin-top: 44px; }
 

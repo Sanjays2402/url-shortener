@@ -50,7 +50,9 @@ and last-clicked timestamp. No servers, no containers, no maintenance.
    The app calls the API's `/shorten` endpoint (set `API_BASE` in `app.js` after
    deploying), offers optional custom-alias and expiry-picker controls, a
    copy-to-clipboard button, and keeps a small recent-links history in
-   `localStorage`.
+   `localStorage`. Each new link includes a QR code generated in your browser
+   from the returned short URL, including any stage prefix and custom alias.
+   Select **Download PNG** to save it as `qr-<shortId>.png`.
 7. **Throttling** — the HTTP API's default route settings cap traffic at
    10 req/s with a burst of 20, with detailed metrics enabled, so the public
    `/shorten` endpoint can't be abused into a DynamoDB bill.
@@ -72,7 +74,7 @@ sam deploy --guided
 # 2. Note the ApiEndpoint output, e.g.
 #    https://abc123.execute-api.us-east-1.amazonaws.com
 
-# 3. Point the frontend at the API, then upload it
+# 3. Point the frontend at the API, then upload all four files, including qr.js
 #    (edit frontend/app.js and set API_BASE to the ApiEndpoint)
 BUCKET=$(aws cloudformation describe-stacks \
   --stack-name <your-stack-name> \
@@ -93,7 +95,7 @@ project:
 | Lambda | 1M requests + 400k GB-seconds | 128 MB / 10 s functions, tiny usage |
 | API Gateway (HTTP) | 1M API calls | a few calls per demo |
 | DynamoDB | 25 GB storage, 25 WCU/RCU | on-demand, a few KB of links |
-| S3 | 5 GB storage, 20k GETs | three small static files |
+| S3 | 5 GB storage, 20k GETs | four small static files |
 
 Beyond the free tier, cost is effectively pay-per-use pennies.
 
@@ -108,6 +110,7 @@ python -m pytest tests/ -v
 # compile and syntax checks
 python -m py_compile src/*/app.py
 node --check frontend/app.js
+node --check frontend/qr.js
 
 # validate the SAM template before deploying
 sam validate --lint
@@ -133,7 +136,7 @@ curl -s -o /dev/null -w "%{http_code} -> %{redirect_url}\n" "$API/<shortId>"
 
 ## Enhancement ideas
 
-- **QR codes** — render a QR for each short link in the frontend.
+- [x] **QR codes** — scan a new short link or download its QR code as a PNG.
 - **Auth** — Cognito authorizer so only you can create links (redirects stay public).
 
 ## Terms & Disclaimer

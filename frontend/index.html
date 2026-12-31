@@ -66,6 +66,10 @@
           </div>
           <a id="short-link" class="short-link" href="#" target="_blank" rel="noopener"></a>
           <p id="target-line" class="target-line"></p>
+          <div id="qr-result" class="qr-result" hidden>
+            <canvas id="qr-code" role="img" aria-label="QR code for your short link"></canvas>
+            <a id="qr-download" class="copy-btn">Download PNG</a>
+          </div>
         </div>
       </section>
 
@@ -94,6 +98,7 @@
     </footer>
   </div>
 
+  <script src="qr.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
